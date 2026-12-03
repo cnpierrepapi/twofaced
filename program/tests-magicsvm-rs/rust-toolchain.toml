@@ -1,0 +1,5 @@
+# The simulator (magicsvm 0.3.1 -> solana-syscalls 4.2) needs a newer Rust than the program build (1.89).
+# Host-side tests only; the on-chain program keeps ../rust-toolchain.toml.
+[toolchain]
+channel = "stable"
+profile = "minimal"
