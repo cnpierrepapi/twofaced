@@ -1,0 +1,325 @@
+//! Tests for the settlement math. Written before the implementation; each one must fail first.
+//! Numbers in the comments are worked by hand.
+
+use super::*;
+
+const FEE: u64 = 300; // 3%
+
+fn bet(amount: u64, real: Side, call: Side) -> BetIn {
+    BetIn { amount, real, call }
+}
+
+fn ch(challenger: usize, target: usize, says_lie: bool) -> ChallengeIn {
+    ChallengeIn { challenger, target, says_lie }
+}
+
+fn finals(s: &Settlement) -> Vec<u64> {
+    s.bets.iter().map(|b| b.final_payout).collect()
+}
+
+fn assert_conserved(s: &Settlement) {
+    let paid: u64 = s.bets.iter().map(|b| b.final_payout).sum();
+    assert_eq!(paid + s.fee + s.dust, s.pot, "money appeared or disappeared: {s:?}");
+}
+
+// ---- pari-mutuel payouts -------------------------------------------------------------------
+
+#[test]
+fn up_wins_pays_the_up_side_minus_fee() {
+    // pot 200, losing side 100, fee 3% of 200 = 6, net 194, A alone on UP gets it all.
+    let bets = [bet(100, Side::Up, Side::Up), bet(50, Side::Down, Side::Down), bet(50, Side::Down, Side::Up)];
+    let s = settle(&bets, &[], Outcome::Up, FEE).unwrap();
+    assert_eq!(s.winner, Some(Side::Up));
+    assert_eq!(s.pot, 200);
+    assert_eq!(s.fee, 6);
+    assert_eq!(s.dust, 0);
+    assert_eq!((s.real_up, s.real_down), (100, 100));
+    assert_eq!(finals(&s), vec![194, 0, 0]);
+    assert_eq!(s.bets[0].profit, 94);
+    assert_eq!(s.bets[1].profit, 0);
+    assert_conserved(&s);
+}
+
+#[test]
+fn down_wins_splits_by_amount() {
+    // pot 800, losing side 400, fee 24, net 776 split 1:3 between the DOWN bets → 194 and 582.
+    let bets = [bet(100, Side::Down, Side::Down), bet(300, Side::Down, Side::Up), bet(400, Side::Up, Side::Up)];
+    let s = settle(&bets, &[], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.fee, 24);
+    assert_eq!(finals(&s), vec![194, 582, 0]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn everyone_on_the_winning_side_just_gets_their_stake_back() {
+    // No losing money: the fee cap makes the fee 0 and nobody profits.
+    let bets = [bet(100, Side::Down, Side::Down), bet(300, Side::Down, Side::Up)];
+    let s = settle(&bets, &[], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.winner, Some(Side::Down));
+    assert_eq!(s.fee, 0);
+    assert_eq!(finals(&s), vec![100, 300]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn rounding_dust_goes_to_treasury_and_never_shorts_a_winner_by_a_unit() {
+    let bets = [
+        bet(1_000_001, Side::Up, Side::Up),
+        bet(2_000_000, Side::Up, Side::Down),
+        bet(3_000_000, Side::Down, Side::Down),
+    ];
+    let s = settle(&bets, &[], Outcome::Up, FEE).unwrap();
+    let net = s.pot - s.fee;
+    let winning = 3_000_001u128;
+    for (i, b) in bets.iter().enumerate().take(2) {
+        let exact = b.amount as u128 * net as u128;
+        let floor = (exact / winning) as u64;
+        assert_eq!(s.bets[i].round_payout, floor);
+    }
+    assert!(s.dust < 2, "dust {} should be under one unit per winner", s.dust);
+    assert_conserved(&s);
+}
+
+#[test]
+fn fee_is_capped_at_the_losing_side() {
+    // pot 1010; 3% = 30 but only 10 was lost, so the fee is 10 and the winner keeps the stake.
+    let bets = [bet(1000, Side::Up, Side::Up), bet(10, Side::Down, Side::Down)];
+    let s = settle(&bets, &[], Outcome::Up, FEE).unwrap();
+    assert_eq!(s.fee, 10);
+    assert_eq!(finals(&s), vec![1000, 0]);
+    assert_eq!(s.bets[0].profit, 0);
+    assert_conserved(&s);
+}
+
+#[test]
+fn flat_price_is_void_and_refunds_everyone_without_fee() {
+    let bets = [bet(100, Side::Up, Side::Down), bet(40, Side::Down, Side::Down)];
+    let s = settle(&bets, &[], Outcome::Flat, FEE).unwrap();
+    assert_eq!(s.winner, None);
+    assert_eq!(s.fee, 0);
+    assert_eq!(finals(&s), vec![100, 40]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn winning_side_with_no_real_money_is_void() {
+    let bets = [bet(100, Side::Up, Side::Down), bet(40, Side::Up, Side::Up)];
+    let s = settle(&bets, &[], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.winner, None);
+    assert_eq!(s.fee, 0);
+    assert_eq!(finals(&s), vec![100, 40]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn empty_round_settles_to_nothing() {
+    let s = settle(&[], &[], Outcome::Up, FEE).unwrap();
+    assert_eq!((s.pot, s.fee, s.dust), (0, 0, 0));
+    assert!(s.bets.is_empty());
+}
+
+#[test]
+fn fee_over_100_percent_is_rejected() {
+    assert_eq!(settle(&[], &[], Outcome::Up, BPS + 1).unwrap_err(), SettleError::FeeTooHigh);
+}
+
+// ---- challenges through the full settle --------------------------------------------------
+
+// A and B both really bet DOWN (100 each), C bet UP (200). DOWN wins.
+// pot 400, fee 12, net 388 → A and B get 194 each (profit 94 each), C gets 0.
+fn two_winners(b_bluffs: bool) -> [BetIn; 3] {
+    [
+        bet(100, Side::Down, Side::Down),
+        bet(100, Side::Down, if b_bluffs { Side::Up } else { Side::Down }),
+        bet(200, Side::Up, Side::Up),
+    ]
+}
+
+#[test]
+fn right_read_takes_the_targets_profit() {
+    let s = settle(&two_winners(true), &[ch(0, 1, true)], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 94 }]);
+    assert_eq!(finals(&s), vec![288, 100, 0]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn wrong_read_gives_the_challengers_profit_to_the_target() {
+    let s = settle(&two_winners(false), &[ch(0, 1, true)], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.challenges, vec![ChallengeResult { right: false, moved: 94 }]);
+    assert_eq!(finals(&s), vec![100, 288, 0]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn reading_someone_true_correctly_also_pays() {
+    let s = settle(&two_winners(false), &[ch(0, 1, false)], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 94 }]);
+    assert_eq!(finals(&s), vec![288, 100, 0]);
+}
+
+#[test]
+fn a_loser_risks_nothing_so_wins_nothing_but_the_read_still_counts() {
+    // C (lost, profit 0) reads B's bluff right: the share is capped at C's own profit, 0.
+    let s = settle(&two_winners(true), &[ch(2, 1, true)], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 0 }]);
+    assert_eq!(finals(&s), vec![194, 194, 0]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn void_round_moves_no_challenge_money_but_reads_are_scored() {
+    let s = settle(&two_winners(true), &[ch(0, 1, true), ch(2, 0, true)], Outcome::Flat, FEE).unwrap();
+    assert_eq!(
+        s.challenges,
+        vec![ChallengeResult { right: true, moved: 0 }, ChallengeResult { right: false, moved: 0 }]
+    );
+    assert_eq!(finals(&s), vec![100, 100, 200]);
+}
+
+// ---- his split rule, worked through resolve_challenges directly --------------------------
+
+fn profits_round(amounts: &[u64], profits: &[u64], honest: &[bool]) -> (Vec<BetIn>, Vec<u64>) {
+    let bets = amounts
+        .iter()
+        .zip(honest)
+        .map(|(&a, &h)| bet(a, Side::Up, if h { Side::Up } else { Side::Down }))
+        .collect();
+    (bets, profits.to_vec())
+}
+
+#[test]
+fn plan_example_several_right_readers_split_by_bet_size_with_caps() {
+    // PLAN.md section 3: B (index 0) bluffed and profited 40. A (bet 30, profit 25) and
+    // C (bet 10, profit 9) both called LIE. By bet size A gets 75% = 30 → capped at 25,
+    // C gets 25% = 10 → capped at 9. B keeps the 6 held back.
+    let (bets, profits) = profits_round(&[50, 30, 10], &[40, 25, 9], &[false, true, true]);
+    let r = resolve_challenges(&bets, &profits, &[ch(1, 0, true), ch(2, 0, true)]).unwrap();
+    assert_eq!(r.challenge_in, vec![0, 25, 9]);
+    assert_eq!(r.challenge_out, vec![34, 0, 0]);
+    assert_eq!(r.results, vec![ChallengeResult { right: true, moved: 25 }, ChallengeResult { right: true, moved: 9 }]);
+}
+
+#[test]
+fn several_right_readers_split_by_bet_size_without_caps() {
+    let (bets, profits) = profits_round(&[50, 30, 10], &[40, 100, 100], &[false, true, true]);
+    let r = resolve_challenges(&bets, &profits, &[ch(1, 0, true), ch(2, 0, true)]).unwrap();
+    assert_eq!(r.challenge_in, vec![0, 30, 10]);
+    assert_eq!(r.challenge_out, vec![40, 0, 0]);
+}
+
+#[test]
+fn one_bad_reader_pays_everyone_they_misread_by_bet_size() {
+    // X (index 0, bet 50, profit 60) called honest Y (bet 30) and Z (bet 10) liars.
+    // Y and Z split X's 60 by bet size 3:1 → 45 and 15.
+    let (bets, profits) = profits_round(&[50, 30, 10], &[60, 100, 100], &[true, true, true]);
+    let r = resolve_challenges(&bets, &profits, &[ch(0, 1, true), ch(0, 2, true)]).unwrap();
+    assert_eq!(r.challenge_in, vec![0, 45, 15]);
+    assert_eq!(r.challenge_out, vec![60, 0, 0]);
+    assert_eq!(r.results, vec![ChallengeResult { right: false, moved: 45 }, ChallengeResult { right: false, moved: 15 }]);
+}
+
+#[test]
+fn rounding_in_a_split_stays_with_the_owner() {
+    // Owner profit 10 split 1:1:1 → 3 each, 1 unit stays with the owner.
+    let (bets, profits) = profits_round(&[5, 7, 7, 7], &[10, 100, 100, 100], &[false, true, true, true]);
+    let r = resolve_challenges(&bets, &profits, &[ch(1, 0, true), ch(2, 0, true), ch(3, 0, true)]).unwrap();
+    assert_eq!(r.challenge_in, vec![0, 3, 3, 3]);
+    assert_eq!(r.challenge_out, vec![9, 0, 0, 0]);
+}
+
+#[test]
+fn claims_use_profits_from_before_any_transfer_and_ignore_order() {
+    // A and B read each other; both reads right (both bluffed). Each takes the other's profit,
+    // computed from the pre-challenge profits, so there is no chain.
+    let (bets, profits) = profits_round(&[10, 10], &[20, 20], &[false, false]);
+    let one = resolve_challenges(&bets, &profits, &[ch(0, 1, true), ch(1, 0, true)]).unwrap();
+    let two = resolve_challenges(&bets, &profits, &[ch(1, 0, true), ch(0, 1, true)]).unwrap();
+    assert_eq!(one.challenge_in, vec![20, 20]);
+    assert_eq!(one.challenge_out, vec![20, 20]);
+    assert_eq!(one.challenge_in, two.challenge_in);
+    assert_eq!(one.challenge_out, two.challenge_out);
+}
+
+// ---- challenge validation ------------------------------------------------------------------
+
+#[test]
+fn invalid_challenges_are_rejected() {
+    let bets = two_winners(true);
+    let bad = |c: &[ChallengeIn]| settle(&bets, c, Outcome::Down, FEE).unwrap_err();
+    assert_eq!(bad(&[ch(0, 0, true)]), SettleError::SelfChallenge);
+    assert_eq!(bad(&[ch(0, 1, true), ch(0, 1, false)]), SettleError::DuplicateChallenge);
+    assert_eq!(bad(&[ch(0, 9, true)]), SettleError::ChallengeIndexOutOfRange);
+    assert_eq!(bad(&[ch(9, 0, true)]), SettleError::ChallengeIndexOutOfRange);
+    let five: Vec<BetIn> = (0..5).map(|_| bet(10, Side::Up, Side::Up)).collect();
+    let four = [ch(0, 1, true), ch(0, 2, true), ch(0, 3, true), ch(0, 4, true)];
+    assert_eq!(settle(&five, &four, Outcome::Up, FEE).unwrap_err(), SettleError::TooManyChallenges);
+}
+
+// ---- properties over random rounds ---------------------------------------------------------
+
+/// Small deterministic generator so the fuzz needs no extra crates.
+struct Lcg(u64);
+impl Lcg {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 >> 33
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+fn random_round(rng: &mut Lcg) -> (Vec<BetIn>, Vec<ChallengeIn>, Outcome) {
+    let n = 1 + rng.below(12) as usize;
+    let side = |r: &mut Lcg| if r.below(2) == 0 { Side::Up } else { Side::Down };
+    let bets: Vec<BetIn> = (0..n)
+        .map(|_| {
+            // $1 to $100 in USDC base units (6 decimals)
+            let amount = 1_000_000 + rng.below(99_000_001);
+            bet(amount, side(rng), side(rng))
+        })
+        .collect();
+    let mut challenges = Vec::new();
+    for c in 0..n {
+        let mut used = Vec::new();
+        for _ in 0..rng.below(MAX_CHALLENGES_PER_PLAYER as u64 + 1) {
+            let t = rng.below(n as u64) as usize;
+            if t != c && !used.contains(&t) {
+                used.push(t);
+                challenges.push(ch(c, t, rng.below(2) == 0));
+            }
+        }
+    }
+    let outcome = match rng.below(9) {
+        0 => Outcome::Flat,
+        1..=4 => Outcome::Up,
+        _ => Outcome::Down,
+    };
+    (bets, challenges, outcome)
+}
+
+#[test]
+fn money_is_conserved_and_stakes_are_safe_over_random_rounds() {
+    let mut rng = Lcg(0x7f0_face_d);
+    for round in 0..5_000 {
+        let (bets, challenges, outcome) = random_round(&mut rng);
+        let s = settle(&bets, &challenges, outcome, FEE).unwrap();
+        assert_conserved(&s);
+        assert_eq!(s.pot, bets.iter().map(|b| b.amount).sum::<u64>());
+        for (i, (b, r)) in bets.iter().zip(&s.bets).enumerate() {
+            // a player never loses more than their profit to challenges
+            assert!(r.challenge_out <= r.profit, "round {round} bet {i}: {r:?}");
+            // so whoever the round paid at least their stake still gets at least their stake
+            if r.round_payout >= b.amount {
+                assert!(r.final_payout >= b.amount, "round {round} bet {i}: stake not safe {r:?}");
+            }
+            // and a losing bet loses only its stake
+            assert!(r.final_payout >= r.round_payout - r.profit);
+        }
+        if s.winner.is_none() {
+            assert_eq!(s.fee, 0);
+            assert!(s.bets.iter().zip(&bets).all(|(r, b)| r.final_payout == b.amount));
+        }
+    }
+}

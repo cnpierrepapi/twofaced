@@ -1,6 +1,7 @@
 pub mod constants;
 pub mod error;
 pub mod instructions;
+pub mod settlement;
 pub mod state;
 
 use anchor_lang::prelude::*;
