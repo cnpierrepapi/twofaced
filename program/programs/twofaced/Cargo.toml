@@ -1,7 +1,7 @@
 [package]
 name = "twofaced"
 version = "0.1.0"
-description = "Created with Anchor"
+description = "TWO FACED: a bluffing prediction market on MagicBlock Private Ephemeral Rollups"
 edition = "2021"
 
 [lib]
@@ -14,14 +14,20 @@ cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
-idl-build = ["anchor-lang/idl-build"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 anchor-debug = []
 custom-heap = []
 custom-panic = []
 
 
 [dependencies]
-anchor-lang = "1.0.2"
+anchor-lang = { version = "=1.0.2", features = ["init-if-needed"] }
+anchor-spl = { version = "=1.0.2" }
+# 0.18.x is the line the public TEE endpoints (validator 1.1.1) and magicsvm 0.3.1 expect.
+ephemeral-rollups-sdk = { version = "=0.18.1", features = ["anchor", "access-control"] }
+# No Pyth crate: pyth-solana-receiver-sdk 2.0.0 pulls solana-program 6.0.0 (via pythnet-sdk 3.0.0), which makes
+# `anchor build` try to install a Solana 6.0.0 toolchain that doesn't exist. The oracle account is decoded by
+# offset in oracle.rs instead (MagicBlock feeds use Pyth's PriceUpdateV2 layout).
 
 
 [lints.rust]
