@@ -4,8 +4,13 @@
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{Mint, Token, TokenAccount};
+use anchor_lang::solana_program::{instruction::Instruction, program::invoke};
+use anchor_lang::system_program::{transfer as transfer_lamports, Transfer as LamportsTransfer};
+use ephemeral_rollups_sdk::access_control::instructions::CreateEphemeralPermissionCpi;
+use ephemeral_rollups_sdk::access_control::structs::EphemeralMembersArgs;
 use ephemeral_rollups_sdk::anchor::delegate;
 use ephemeral_rollups_sdk::consts::{EPHEMERAL_VAULT_ID, MAGIC_PROGRAM_ID, PERMISSION_PROGRAM_ID};
+use ephemeral_rollups_sdk::cpi::DelegateConfig;
 
 use crate::constants::*;
 use crate::error::ErrorCode;
@@ -121,7 +126,8 @@ pub struct InitPoolPermission<'info> {
     pub keeper: Signer<'info>,
     #[account(seeds = [CONFIG_SEED], bump = config.bump, constraint = keeper.key() == config.keeper @ ErrorCode::NotKeeper)]
     pub config: Box<Account<'info, Config>>,
-    #[account(seeds = [SLOT_SEED, &slot.slot_id.to_le_bytes()], bump = slot.bump)]
+    /// Pays the permission's rent on the rollup (the slot sponsors everything there).
+    #[account(mut, seeds = [SLOT_SEED, &slot.slot_id.to_le_bytes()], bump = slot.bump)]
     pub slot: Box<Account<'info, RoundSlot>>,
     #[account(mut, seeds = [POOL_SEED, slot.key().as_ref()], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
@@ -166,26 +172,167 @@ pub struct DelegateProfile<'info> {
     pub validator: Option<UncheckedAccount<'info>>,
 }
 
-pub fn handle_init_config(_ctx: Context<InitConfig>, _fee_bps: u16, _min_bet: u64, _max_bet: u64) -> Result<()> {
-    err!(ErrorCode::NotImplemented)
+const INIT_EPHEMERAL_ATA_DISCRIMINATOR: u8 = 0;
+const DELEGATE_EPHEMERAL_ATA_DISCRIMINATOR: u8 = 4;
+
+pub fn handle_init_config(ctx: Context<InitConfig>, fee_bps: u16, min_bet: u64, max_bet: u64) -> Result<()> {
+    require!(
+        fee_bps as u64 <= crate::settlement::BPS && min_bet > 0 && min_bet <= max_bet,
+        ErrorCode::BadConfig
+    );
+    let config = &mut ctx.accounts.config;
+    config.admin = ctx.accounts.admin.key();
+    config.keeper = ctx.accounts.keeper.key();
+    config.treasury = ctx.accounts.treasury.key();
+    config.usdc_mint = ctx.accounts.usdc_mint.key();
+    config.fee_bps = fee_bps;
+    config.min_bet = min_bet;
+    config.max_bet = max_bet;
+    config.bump = ctx.bumps.config;
+    Ok(())
 }
 
-pub fn handle_init_slot(_ctx: Context<InitSlot>, _slot_id: u16) -> Result<()> {
-    err!(ErrorCode::NotImplemented)
+pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16) -> Result<()> {
+    let market = (slot_id / SLOTS_PER_MARKET as u16) as u8;
+    require!(market < MARKET_COUNT, ErrorCode::UnknownMarket);
+
+    let slot = &mut ctx.accounts.slot;
+    slot.slot_id = slot_id;
+    slot.market = market;
+    slot.slot_index = (slot_id % SLOTS_PER_MARKET as u16) as u8;
+    slot.bump = ctx.bumps.slot;
+    slot.status = RoundStatus::Free;
+    slot.roster = [RosterEntry::default(); MAX_PLAYERS];
+    let slot_key = slot.key();
+
+    let pool = &mut ctx.accounts.pool;
+    pool.slot = slot_key;
+    pool.bump = ctx.bumps.pool;
+
+    // Rent for everything the slot sponsors on the rollup (bets, permissions); refunded as they close.
+    transfer_lamports(
+        CpiContext::new(
+            ctx.accounts.system_program.key(),
+            LamportsTransfer {
+                from: ctx.accounts.admin.to_account_info(),
+                to: ctx.accounts.slot.to_account_info(),
+            },
+        ),
+        SLOT_SPONSOR_LAMPORTS,
+    )?;
+
+    // The escrow: the slot's ephemeral USDC account, delegated to the rollup.
+    let espl = ctx.accounts.ephemeral_token_program.key();
+    invoke(
+        &Instruction {
+            program_id: espl,
+            accounts: vec![
+                AccountMeta::new(ctx.accounts.slot_eata.key(), false),
+                AccountMeta::new(ctx.accounts.admin.key(), true),
+                AccountMeta::new_readonly(slot_key, false),
+                AccountMeta::new_readonly(ctx.accounts.usdc_mint.key(), false),
+                AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
+            ],
+            data: vec![INIT_EPHEMERAL_ATA_DISCRIMINATOR],
+        },
+        &[
+            ctx.accounts.slot_eata.to_account_info(),
+            ctx.accounts.admin.to_account_info(),
+            ctx.accounts.slot.to_account_info(),
+            ctx.accounts.usdc_mint.to_account_info(),
+            ctx.accounts.system_program.to_account_info(),
+            ctx.accounts.ephemeral_token_program.to_account_info(),
+        ],
+    )?;
+    let mut data = vec![DELEGATE_EPHEMERAL_ATA_DISCRIMINATOR];
+    if let Some(validator) = ctx.accounts.validator.as_ref() {
+        data.extend_from_slice(validator.key().as_ref());
+    }
+    invoke(
+        &Instruction {
+            program_id: espl,
+            accounts: vec![
+                AccountMeta::new(ctx.accounts.admin.key(), true),
+                AccountMeta::new(ctx.accounts.slot_eata.key(), false),
+                AccountMeta::new_readonly(espl, false),
+                AccountMeta::new(ctx.accounts.slot_eata_buffer.key(), false),
+                AccountMeta::new(ctx.accounts.slot_eata_record.key(), false),
+                AccountMeta::new(ctx.accounts.slot_eata_metadata.key(), false),
+                AccountMeta::new_readonly(ctx.accounts.delegation_program.key(), false),
+                AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
+            ],
+            data,
+        },
+        &[
+            ctx.accounts.admin.to_account_info(),
+            ctx.accounts.slot_eata.to_account_info(),
+            ctx.accounts.ephemeral_token_program.to_account_info(),
+            ctx.accounts.slot_eata_buffer.to_account_info(),
+            ctx.accounts.slot_eata_record.to_account_info(),
+            ctx.accounts.slot_eata_metadata.to_account_info(),
+            ctx.accounts.delegation_program.to_account_info(),
+            ctx.accounts.system_program.to_account_info(),
+        ],
+    )?;
+    Ok(())
 }
 
-pub fn handle_delegate_slot(_ctx: Context<DelegateSlot>, _slot_id: u16) -> Result<()> {
-    err!(ErrorCode::NotImplemented)
+pub fn handle_delegate_slot(ctx: Context<DelegateSlot>, slot_id: u16) -> Result<()> {
+    let validator = ctx.accounts.validator.as_ref().map(|v| v.key());
+    let id = slot_id.to_le_bytes();
+    ctx.accounts.delegate_slot(
+        &ctx.accounts.admin,
+        &[SLOT_SEED, &id],
+        DelegateConfig { validator, ..Default::default() },
+    )?;
+    let slot_key = ctx.accounts.slot.key();
+    ctx.accounts.delegate_pool(
+        &ctx.accounts.admin,
+        &[POOL_SEED, slot_key.as_ref()],
+        DelegateConfig { validator, ..Default::default() },
+    )?;
+    Ok(())
 }
 
-pub fn handle_init_pool_permission(_ctx: Context<InitPoolPermission>) -> Result<()> {
-    err!(ErrorCode::NotImplemented)
+pub fn handle_init_pool_permission(ctx: Context<InitPoolPermission>) -> Result<()> {
+    if !ctx.accounts.pool_permission.data_is_empty() {
+        msg!("pool permission already exists");
+        return Ok(());
+    }
+    let slot_id = ctx.accounts.slot.slot_id.to_le_bytes();
+    let slot_bump = [ctx.accounts.slot.bump];
+    let slot_seeds: &[&[u8]] = &[SLOT_SEED, &slot_id, &slot_bump];
+    let slot_key = ctx.accounts.slot.key();
+    let pool_bump = [ctx.accounts.pool.bump];
+    let pool_seeds: &[&[u8]] = &[POOL_SEED, slot_key.as_ref(), &pool_bump];
+    CreateEphemeralPermissionCpi {
+        permissioned_account: ctx.accounts.pool.to_account_info(),
+        permission: ctx.accounts.pool_permission.to_account_info(),
+        payer: ctx.accounts.slot.to_account_info(),
+        vault: ctx.accounts.ephemeral_vault.to_account_info(),
+        magic_program: ctx.accounts.magic_program.to_account_info(),
+        permission_program: ctx.accounts.permission_program.to_account_info(),
+        // private, no members: nobody can read the real bets until settle flips it public
+        args: EphemeralMembersArgs { is_private: true, members: vec![] },
+    }
+    .invoke_signed(&[slot_seeds, pool_seeds])?;
+    Ok(())
 }
 
-pub fn handle_create_profile(_ctx: Context<CreateProfile>) -> Result<()> {
-    err!(ErrorCode::NotImplemented)
+pub fn handle_create_profile(ctx: Context<CreateProfile>) -> Result<()> {
+    let profile = &mut ctx.accounts.profile;
+    profile.player = ctx.accounts.player.key();
+    profile.bump = ctx.bumps.profile;
+    Ok(())
 }
 
-pub fn handle_delegate_profile(_ctx: Context<DelegateProfile>) -> Result<()> {
-    err!(ErrorCode::NotImplemented)
+pub fn handle_delegate_profile(ctx: Context<DelegateProfile>) -> Result<()> {
+    let validator = ctx.accounts.validator.as_ref().map(|v| v.key());
+    let player = ctx.accounts.player.key();
+    ctx.accounts.delegate_profile(
+        &ctx.accounts.player,
+        &[PROFILE_SEED, player.as_ref()],
+        DelegateConfig { validator, ..Default::default() },
+    )?;
+    Ok(())
 }

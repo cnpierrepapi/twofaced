@@ -56,4 +56,9 @@ pub enum ErrorCode {
     Overflow,
     #[msg("not implemented yet")]
     NotImplemented,
+    // Added after NotImplemented so no earlier code number moves.
+    #[msg("too late for this step: the round will be voided at settle")]
+    TooLate,
+    #[msg("fee must be at most 100% and 0 < min bet <= max bet")]
+    BadConfig,
 }

@@ -37,7 +37,10 @@ fn setup_makes_a_free_private_slot_on_the_rollup() {
     assert_eq!(permission.owner, PERMISSION_PROGRAM_ID);
     let permission = EphemeralPermission::from_bytes(&permission.data).unwrap();
     assert!(permission.private);
-    assert!(permission.members.is_empty());
+    // No wallet is a member. The permission program always adds the calling program's own address
+    // (flags 0); that address's key is the program keypair, which we hold offline.
+    let members: Vec<String> = permission.members.iter().map(|m| format!("{} flags {}", m.pubkey, m.flags)).collect();
+    assert_eq!(members, vec![format!("{} flags 0", program_id())], "pool permission members");
 
     // the escrow exists on the rollup, empty
     assert_eq!(g.escrow(), 0);

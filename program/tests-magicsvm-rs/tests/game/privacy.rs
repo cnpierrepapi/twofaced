@@ -17,6 +17,16 @@ fn t13_another_wallet_cannot_read_your_bet() {
     g.bet(&b, DOWN, DOWN, 10 * USD);
     let bet_a = bet_pda(&slot_pda(SLOT_ID), &a.pubkey());
 
+    let permission = g.svm.ephemeral().get_account(&permission_pda(&bet_a)).expect("bet permission");
+    let permission = ephemeral_rollups_sdk::access_control::structs::EphemeralPermission::from_bytes(&permission.data).unwrap();
+    let members: Vec<String> = permission.members.iter().map(|m| format!("{} flags {}", m.pubkey, m.flags)).collect();
+    assert!(permission.private);
+    // The permission program always adds the calling program's own address (flags 0). Nobody else is in.
+    assert_eq!(
+        members,
+        vec![format!("{} flags 0", program_id()), format!("{} flags 15", a.pubkey())],
+        "bet permission members"
+    );
     assert!(g.can_read(Some(a.pubkey()), &bet_a), "owner reads own bet");
     assert!(!g.can_read(Some(b.pubkey()), &bet_a), "another player");
     assert!(!g.can_read(None, &bet_a), "logged-out viewer");

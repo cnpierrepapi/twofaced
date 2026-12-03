@@ -566,15 +566,17 @@ impl Game {
 
     fn raw(&self, address: &Address) -> Option<Vec<u8>> {
         if let Some(a) = self.svm.ephemeral().get_account(address) {
-            if a.lamports > 0 {
+            if a.lamports > 0 || !a.data.is_empty() {
                 return Some(a.data.clone());
             }
         }
         self.svm.get_account(address).filter(|a| a.lamports > 0).map(|a| a.data)
     }
 
+    /// Rollup-only (ephemeral) accounts hold no lamports (their rent sits in the vault): an account
+    /// exists if it has lamports or data.
     pub fn exists_on_rollup(&self, address: &Address) -> bool {
-        self.svm.ephemeral().get_account(address).is_some_and(|a| a.lamports > 0)
+        self.svm.ephemeral().get_account(address).is_some_and(|a| a.lamports > 0 || !a.data.is_empty())
     }
 
     pub fn rollup_lamports(&self, address: &Address) -> u64 {
@@ -626,7 +628,7 @@ impl Game {
     /// What a viewer can read through the rollup's permission rules (None = logged-out viewer).
     pub fn can_read(&mut self, viewer: Option<Address>, address: &Address) -> bool {
         self.svm.set_authorized_user(viewer);
-        let seen = self.svm.get_account_for(Ephemeral, address).is_some_and(|a| a.lamports > 0);
+        let seen = self.svm.get_account_for(Ephemeral, address).is_some_and(|a| a.lamports > 0 || !a.data.is_empty());
         self.svm.set_authorized_user(None);
         seen
     }
