@@ -1,0 +1,24 @@
+# build output
+target/
+**/target/
+node_modules/
+**/node_modules/
+dist/
+.next/
+.anchor/
+test-ledger/
+.surfpool/
+
+# keys and secrets: never commit
+*.env
+.env*
+!.env.example
+*-keypair.json
+id.json
+keys/
+secrets/
+
+# tooling we don't ship
+.railway/
+.DS_Store
+*.log
