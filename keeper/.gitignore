@@ -1,0 +1,11 @@
+node_modules/
+*.log
+data/
+data-*/
+# local debug scripts, rehearsal leftovers and ledgers (never committed)
+src/probe*.ts
+src/rehearsal.ts
+src/cost-quote.ts
+idl/*.rehearsal.json
+*-ledger.txt
+privacy-results.txt

@@ -1,0 +1,175 @@
+// The watcher's checks and the report math: pure functions (tests in watch.test.ts).
+// The watcher reads the chain on its own every minute and does not trust the keeper loop's view of itself.
+import { KEEPER_WINDOW, NORMAL, type SlotView, type Timing } from "./decide.js";
+
+export interface Anomaly { code: string; market?: number; slotId?: number; round?: number; detail: string }
+export interface WatchInput {
+  now: number;
+  /** `lamports` here = the slot's spare lamports above its rent (the sponsor reserve for bets). */
+  slots: (SlotView & { lamports: number })[];
+  feedAge: Record<number, number | null>; // market -> seconds since the feed's publish time (null = unreadable)
+  keeperLamports: number | null;
+  timing?: Timing;
+}
+
+/** Extra seconds past the program's own window before the watcher calls it stuck (the keeper gets a chance). */
+const GRACE = 30;
+const UNPAID_AFTER = 300;
+const LOW_RESERVE = 1_000_000;
+const KEEPER_LOW = 5_000_000;
+const FEED_MAX_AGE = 60;
+
+export function findAnomalies(w: WatchInput): Anomaly[] {
+  const out: Anomaly[] = [];
+  const { now } = w;
+  for (const s of w.slots) {
+    const at = { market: s.market, slotId: s.slotId, round: s.roundNumber };
+    if (s.status === "open" && now > s.lockTs + KEEPER_WINDOW + GRACE) {
+      out.push({ code: "stuck_open", ...at, detail: `still open ${now - s.lockTs}s after lock time` });
+    }
+    if (s.status === "locked" && now > s.closeTs + KEEPER_WINDOW + GRACE) {
+      out.push({ code: "stuck_locked", ...at, detail: `still locked ${now - s.closeTs}s after close time` });
+    }
+    if (s.status === "settled" && now > s.closeTs + UNPAID_AFTER) {
+      const unpaid = Array.from({ length: s.playerCount }, (_, i) => i).filter((i) => !s.paid[i]);
+      out.push(unpaid.length
+        ? { code: "unpaid", ...at, detail: `${unpaid.length} player(s) unpaid ${now - s.closeTs}s after close` }
+        : { code: "not_closed", ...at, detail: `settled and paid but not closed ${now - s.closeTs}s after close` });
+    }
+    if (s.lamports < LOW_RESERVE) out.push({ code: "low_reserve", ...at, detail: `${s.lamports} lamports left for bet storage` });
+  }
+  const timing = w.timing ?? NORMAL;
+  const boundary = Math.floor(now / timing.spacing) * timing.spacing;
+  if (now - boundary > 60) {
+    for (const m of [0, 1, 2]) {
+      if (!w.slots.some((s) => s.market === m && s.lockTs === boundary + timing.betting)) {
+        out.push({ code: "no_round", market: m, detail: `no round opened for the ${new Date(boundary * 1000).toISOString()} slot` });
+      }
+    }
+  }
+  for (const [m, age] of Object.entries(w.feedAge)) {
+    if (age === null || age > FEED_MAX_AGE) out.push({ code: "stale_feed", market: Number(m), detail: age === null ? "feed unreadable" : `price ${age}s old` });
+  }
+  if (w.keeperLamports !== null && w.keeperLamports < KEEPER_LOW) {
+    out.push({ code: "keeper_low_sol", detail: `keeper wallet has ${w.keeperLamports} lamports` });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ the reveal
+
+export interface RevealInput {
+  playerCount: number; result: number; lockPrice: bigint; closePrice: bigint;
+  realUp: bigint; realDown: bigint; fee: bigint; dust: bigint; finalPayout: bigint[];
+}
+const RESULT_VOID = 3;
+export type VoidReason = "no_bets" | "late_lock" | "late_settle" | "flat" | "one_sided";
+
+export function voidReason(r: RevealInput): VoidReason | null {
+  if (r.result !== RESULT_VOID) return null;
+  if (r.playerCount === 0) return "no_bets";
+  if (r.lockPrice === 0n) return "late_lock";
+  if (r.closePrice === 0n) return "late_settle";
+  if (r.closePrice === r.lockPrice) return "flat";
+  return "one_sided";
+}
+
+/** PLAN test 40 on live rounds: payouts + fee + dust = pot, to the last micro-USDC. */
+export function moneyOk(r: RevealInput): boolean {
+  const paid = r.finalPayout.slice(0, r.playerCount).reduce((a, b) => a + b, 0n);
+  return paid + r.fee + r.dust === r.realUp + r.realDown;
+}
+
+// ------------------------------------------------------------------ the report
+
+export type Ev = { ts: number; type: string; [k: string]: any };
+
+function stats(xs: number[]) {
+  if (!xs.length) return { count: 0, max: null as number | null, p95: null as number | null };
+  const s = [...xs].sort((a, b) => a - b);
+  return { count: s.length, max: s[s.length - 1], p95: s[Math.min(s.length - 1, Math.ceil(s.length * 0.95) - 1)] };
+}
+const bump = (o: Record<string, number>, k: string, by = 1) => { o[k] = (o[k] ?? 0) + by; };
+
+export function summarize(events: Ev[], since: number, until: number) {
+  const ev = events.filter((e) => e.ts >= since && e.ts < until);
+  const rounds = { total: 0, byResult: {} as Record<string, number>, voidsByReason: {} as Record<string, number>, players: 0, pot: 0, fee: 0 };
+  const perMarket: Record<string, { rounds: number; settledWithPlayers: number }> = {};
+  const money = { checked: 0, mismatches: 0, bad: [] as Ev[] };
+  const late = { lock: [] as number[], settle: [] as number[] };
+  const actions: Record<string, number> = {};
+  const rpcErrors: Record<string, number> = {};
+  const restarts = { count: 0, totalGapSeconds: 0, maxGapSeconds: 0 };
+  const anomalies: Ev[] = [];
+  const failures: Ev[] = [];
+  const traffic: Record<string, number> = {};
+
+  for (const e of ev) {
+    switch (e.type) {
+      case "round_result": {
+        rounds.total++;
+        bump(rounds.byResult, e.result);
+        if (e.result === "void" && e.voidReason) bump(rounds.voidsByReason, e.voidReason);
+        rounds.players += e.players ?? 0;
+        rounds.pot += e.pot ?? 0;
+        rounds.fee += e.fee ?? 0;
+        const m = (perMarket[e.market] ??= { rounds: 0, settledWithPlayers: 0 });
+        m.rounds++;
+        if ((e.players ?? 0) > 0 && e.result !== "void") m.settledWithPlayers++;
+        money.checked++;
+        if (e.moneyOk === false) { money.mismatches++; money.bad.push(e); }
+        break;
+      }
+      case "action":
+        bump(actions, e.outcome);
+        if (e.outcome === "done" && typeof e.lateBy === "number" && (e.kind === "lock" || e.kind === "settle")) late[e.kind as "lock" | "settle"].push(e.lateBy);
+        if (e.outcome === "fail") failures.push(e);
+        break;
+      case "rpc_error":
+        bump(rpcErrors, e.kind);
+        break;
+      case "start":
+        restarts.count++;
+        restarts.totalGapSeconds += e.gapSeconds ?? 0;
+        restarts.maxGapSeconds = Math.max(restarts.maxGapSeconds, e.gapSeconds ?? 0);
+        break;
+      case "anomaly":
+        anomalies.push(e);
+        break;
+      case "traffic":
+        bump(traffic, `${e.action}:${e.expected ? e.expected : e.ok ? "ok" : "failed"}`);
+        break;
+      case "traffic_refill":
+        bump(traffic, `refill:${e.ok ? "ok" : "failed"}`);
+        break;
+      case "traffic_funds":
+        traffic.lastTotalUsd = e.totalUsd;
+        traffic.lastPoorWallets = e.poor;
+        break;
+    }
+  }
+
+  const reasons: string[] = [];
+  if (money.mismatches) reasons.push(`${money.mismatches} money mismatch(es)`);
+  const lateVoids = (rounds.voidsByReason.late_lock ?? 0) + (rounds.voidsByReason.late_settle ?? 0);
+  if (lateVoids) reasons.push(`${lateVoids} round(s) voided because the keeper was late`);
+  if (anomalies.length) reasons.push(`${anomalies.length} anomaly(ies)`);
+  if (failures.length) reasons.push(`${failures.length} failed action(s)`);
+  if (restarts.maxGapSeconds > 120) reasons.push(`an outage of ${restarts.maxGapSeconds}s before a restart`);
+
+  return {
+    window: { from: new Date(since * 1000).toISOString(), to: new Date(until * 1000).toISOString(), events: ev.length },
+    verdict: reasons.length ? "trouble" : "clean",
+    reasons,
+    rounds,
+    perMarket,
+    money,
+    lateness: { lock: stats(late.lock), settle: stats(late.settle) },
+    actions,
+    failures,
+    rpcErrors,
+    restarts,
+    anomalies,
+    traffic,
+  };
+}

@@ -1,0 +1,104 @@
+{
+  "network": "devnet",
+  "program": "4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p",
+  "config": "ErYZS3gAcco7JuHNtQdcDtfcurxXnqBKHRJ6BLoM3zyN",
+  "usdcMint": "HtpQsMBC48XspTJkHMMwrhieCmXVK7Q1sEm1oG5Rz2rk",
+  "keeper": "7pB7oKxXAbN4uD9s6hni653oTR4G8dPTRqETnvGUhoRf",
+  "treasury": "5wM2wpoNb3S9YnPQtLTztRUX3r9HspBgYAmcjnMu7Yxy",
+  "teeValidator": "MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo",
+  "markets": [
+    {
+      "id": 0,
+      "name": "SOL",
+      "feed": "ENYwebBThHzmzwPLAQvCucUTsjyfBSZdD9ViXksS4jPu",
+      "slots": [
+        {
+          "slotId": 0,
+          "slot": "7DYzvEkwhkyRay64WyNcKJGrKx1oSMbUbo6vYeShy982",
+          "pool": "5WgBB12mdE1iUkZwmpfzhY6qGhSRxVPWa3NjT2EP56DW",
+          "escrow": "6Tyf6mqWtZBMJmhRoxadEzVBcSPgozKfKg8SJh2bp26X"
+        },
+        {
+          "slotId": 1,
+          "slot": "HbQ2j5y5CkmY1xuPH4YHL8bztsoj2DieDWzSrDZoLFuS",
+          "pool": "8NexBWYztp86ZoaLzUujowQ36cZqNdsVdry1F1MsrZ6W",
+          "escrow": "9jQ6pQLjwxAVA2ZDNU47GJeNSx1bSpsbQfdbF6spMnJF"
+        },
+        {
+          "slotId": 2,
+          "slot": "D3kwyRNykRndpyiVj51FKCLG2iAwrQpZ91VLpx854FVC",
+          "pool": "8H14WECgb5o29AWXzPGdJnZkjdzwxy26CL87MG2XfveE",
+          "escrow": "ESJ1p3EG58ydRUvdKWVHDz5fTjgpKikXRLeSb8iBAAZA"
+        },
+        {
+          "slotId": 3,
+          "slot": "5pEEwFECDFV536ih6BVZhcPTqMwspr7TcpSh7madikXJ",
+          "pool": "7oaULiGwJW9KXEPGMqw31me21agM31Wn6vn9VWk62kDc",
+          "escrow": "FtbeeKZ5iA95NLgwpt8WpcWxi4Fst7U6oADLAsdWc3U2"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "BTC",
+      "feed": "71wtTRDY8Gxgw56bXFt2oc6qeAbTxzStdNiC425Z51sr",
+      "slots": [
+        {
+          "slotId": 4,
+          "slot": "5uLjYPdZBqWaombyyGEregVTfQDaCmB1AnddPmpfC8hi",
+          "pool": "51nfzWpdVPN849xxq75TnsfdK7nPjGVU16cY3crpsVwF",
+          "escrow": "EALemrryBq4fCDZreiqVGksVhZZFx2bnu9SxPQtF2v94"
+        },
+        {
+          "slotId": 5,
+          "slot": "3eRiajdow8RkianfGkY6YjBvsiroNVorRPhVGWdNLwAr",
+          "pool": "9n8gXAbcNmts74xy3cbLCvPxuohNwSe6DGpwV6NBdXz2",
+          "escrow": "APmrP9mhsaH8yvbbwVic9EwZbbRzUEThhgBbRdRCjMdG"
+        },
+        {
+          "slotId": 6,
+          "slot": "9JRdKagDTQrHf4FCZrL3NEgLKqExcjsjo6m7hdXKjWFv",
+          "pool": "7QjRnq7wVQZegE5KnakooL4nhuiNvhgmEop2HwjWSX6L",
+          "escrow": "HBYFL3gyuqTBQ8RAJtbJTwr7CMBgJzv7P8dsxSqTTox7"
+        },
+        {
+          "slotId": 7,
+          "slot": "DQbZGJ9k2SiCkyLkrVo2MkZQBVmTRzWcoTb3x75CfUQ8",
+          "pool": "8nV6PfxMANDvfFZXAezyiDap51FU8hAE8xGrYaLSiiFx",
+          "escrow": "6CBUd5WC28inD7WXLaN1zDbrG76eJEuedvL78jYXasvq"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "WIF",
+      "feed": "Cy6KSY9DCcJ5HiKL3H4ir6XiSC1PczCCJj7LEe9Y8A7x",
+      "slots": [
+        {
+          "slotId": 8,
+          "slot": "APSqnbboqRqzRRB7ETdPZ2xsEPB1iBa1ZGbaqNfDVuSH",
+          "pool": "4rqEWtkjuVYS2S6rTMwAxGHiKtbKrDHfKARE7dJtqj5M",
+          "escrow": "ANCK5kAXK6u6su3eq8K2PbsPKa9UKz8Vfivzw6MSn2Te"
+        },
+        {
+          "slotId": 9,
+          "slot": "EpNBAVQYcysTHyPVRjbf9QRyo6ZZ9rPrcwUc3HqHfgPu",
+          "pool": "62mwAJ8eJnB6pPfPEsceCfvLtCyLarQ8gZC18rEpXPZq",
+          "escrow": "Hgnk37BDJPteMMTSLPSupExrbR289hrtvaVVNNLs6ViB"
+        },
+        {
+          "slotId": 10,
+          "slot": "2kkmR1ekprk6SpBiUgTzNGKoWYDXno4sA3SsMm5SzjGg",
+          "pool": "9eosrdSTjuyBnMiFikitku7HESANiJP9amweo5hgkZ2M",
+          "escrow": "7gzE9pGogyisv5HyHdgv6puBZYD1UkFzFoCz2Cgku2Da"
+        },
+        {
+          "slotId": 11,
+          "slot": "3Wc7vVgZEoBvQ6w99ravTTpChMx2iFco28fsEqb2QFat",
+          "pool": "GrbLVVJ4nfd9Nn5LCebd8JyZR8ZbzMggS6hjG6uEN4be",
+          "escrow": "8L8PeC83iessCUXEga9ScAjCc2epAUKoXJp8KSnh5C8A"
+        }
+      ]
+    }
+  ]
+}
