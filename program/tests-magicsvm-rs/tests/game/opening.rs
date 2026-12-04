@@ -70,11 +70,12 @@ fn t02_slot_for_an_unknown_market_is_rejected() {
     g.init_config();
     let admin = g.admin.insecure_clone();
     // markets are SOL, BTC, WIF (0..3); slot 12 would be market 3
+    let cu = compute_limit_ix(INIT_SLOT_COMPUTE_UNITS);
     let i = g.ix_init_slot(&admin.pubkey(), 3 * 4);
-    expect_code(try_send(&mut g.svm, Base, &[&admin], &[i]), code::UNKNOWN_MARKET);
+    expect_code(try_send(&mut g.svm, Base, &[&admin], &[cu.clone(), i]), code::UNKNOWN_MARKET);
     // the last real slot (WIF, index 3) is fine
     let i = g.ix_init_slot(&admin.pubkey(), 2 * 4 + 3);
-    expect_ok(try_send(&mut g.svm, Base, &[&admin], &[i]), "init WIF slot 3");
+    expect_ok(try_send(&mut g.svm, Base, &[&admin], &[cu, i]), "init WIF slot 3");
 }
 
 #[test]

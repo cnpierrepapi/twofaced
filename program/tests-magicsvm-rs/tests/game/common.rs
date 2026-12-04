@@ -181,6 +181,11 @@ pub fn ix(data: impl InstructionData, accounts: impl ToAccountMetas) -> Instruct
     }
 }
 
+/// init_slot can pass the default 200k compute units: deriving the escrow accounts takes a
+/// mint-dependent number of tries, and it creates + delegates the escrow (caught 4 Dec, 1 run in ~10
+/// with random test mints). The setup script sends it with this limit too.
+pub const INIT_SLOT_COMPUTE_UNITS: u32 = 400_000;
+
 pub fn compute_limit_ix(units: u32) -> Instruction {
     let mut data = vec![2u8];
     data.extend_from_slice(&units.to_le_bytes());
@@ -377,7 +382,11 @@ impl Game {
         let admin = self.admin.insecure_clone();
         let keeper = self.keeper.insecure_clone();
         let init = self.ix_init_slot(&admin.pubkey(), slot_id);
-        send(&mut self.svm, Base, &[&admin], &[init], "init_slot");
+        match try_send_cu(&mut self.svm, Base, &[&admin], &[compute_limit_ix(INIT_SLOT_COMPUTE_UNITS), init]) {
+            Ok(units) if units > 150_000 => eprintln!("init_slot used {units} compute units"),
+            Ok(_) => {}
+            Err((err, logs)) => panic!("init_slot failed: {err:?}\nlogs: {logs:#?}"),
+        }
         let delegate = self.ix_delegate_slot(&admin.pubkey(), slot_id);
         send(&mut self.svm, Base, &[&admin], &[delegate], "delegate_slot");
         let permission = self.ix_init_pool_permission(&keeper.pubkey(), slot_id);
