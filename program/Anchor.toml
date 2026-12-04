@@ -6,7 +6,13 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-twofaced = "DNNjsLz5XDm2F25LMDUi3VjFtY9u3VGLWYADk41nnnpt"
+twofaced = "4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p"
+
+[programs.devnet]
+twofaced = "4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p"
+
+[programs.mainnet]
+twofaced = "4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p"
 
 [provider]
 cluster = "localnet"

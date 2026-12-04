@@ -12,7 +12,7 @@ pub use constants::*;
 pub use instructions::*;
 pub use state::*;
 
-declare_id!("DNNjsLz5XDm2F25LMDUi3VjFtY9u3VGLWYADk41nnnpt");
+declare_id!("4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p");
 
 #[ephemeral]
 #[program]

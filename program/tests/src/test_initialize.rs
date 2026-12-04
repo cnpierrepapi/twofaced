@@ -7,7 +7,7 @@ use solana_pubkey::Pubkey;
 
 #[test]
 fn test_initialize() {
-    let program_id = "DNNjsLz5XDm2F25LMDUi3VjFtY9u3VGLWYADk41nnnpt";
+    let program_id = "4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p";
     let anchor_wallet = std::env::var("ANCHOR_WALLET").unwrap();
     let payer = read_keypair_file(&anchor_wallet).unwrap();
 
