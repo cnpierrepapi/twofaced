@@ -5,9 +5,7 @@ use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Token, TokenAccount, Transfer as SplTransfer};
 use ephemeral_rollups_sdk::access_control::instructions::UpdateEphemeralPermissionCpi;
 use ephemeral_rollups_sdk::access_control::structs::EphemeralMembersArgs;
-use ephemeral_rollups_sdk::anchor::commit;
 use ephemeral_rollups_sdk::consts::{EPHEMERAL_VAULT_ID, MAGIC_PROGRAM_ID, PERMISSION_PROGRAM_ID};
-use ephemeral_rollups_sdk::ephem::{FoldableIntentBuilder, MagicIntentBundleBuilder};
 
 use crate::constants::*;
 use crate::error::ErrorCode;
@@ -73,8 +71,9 @@ pub struct SettleRound<'info> {
     pub magic_program: UncheckedAccount<'info>,
 }
 
-/// Closing pays the fee and dust to the treasury and commits the round to Solana.
-#[commit]
+/// Closing pays the fee and dust to the treasury and frees the slot. It does NOT save the slot to
+/// Solana: MagicBlock allows 10 saves per delegated account and a slot runs 24 rounds a day. The slot
+/// is saved once, on its way out (admin::retire_slot).
 #[derive(Accounts)]
 pub struct CloseRound<'info> {
     #[account(mut)]
@@ -344,13 +343,5 @@ pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     }
 
     ctx.accounts.slot.status = RoundStatus::Free;
-    ctx.accounts.slot.exit(&crate::ID)?;
-    MagicIntentBundleBuilder::new(
-        ctx.accounts.keeper.to_account_info(),
-        ctx.accounts.magic_context.to_account_info(),
-        ctx.accounts.magic_program.to_account_info(),
-    )
-    .commit(&[ctx.accounts.slot.to_account_info()])
-    .build_and_invoke()?;
     Ok(())
 }

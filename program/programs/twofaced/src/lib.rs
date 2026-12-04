@@ -45,6 +45,23 @@ pub mod twofaced {
         admin::handle_delegate_profile(ctx)
     }
 
+    // ---- teardown (admin): every lamport of rent back when the game ends ----
+
+    /// Rollup: hand a free slot, its pool and its escrow back to Solana.
+    pub fn retire_slot(ctx: Context<RetireSlot>) -> Result<()> {
+        admin::handle_retire_slot(ctx)
+    }
+
+    /// Solana: close a retired slot, its pool and its escrow accounts; lamports to the admin.
+    pub fn close_slot(ctx: Context<CloseSlot>) -> Result<()> {
+        admin::handle_close_slot(ctx)
+    }
+
+    /// Solana: close the config; rent to the admin.
+    pub fn close_config(ctx: Context<CloseConfig>) -> Result<()> {
+        admin::handle_close_config(ctx)
+    }
+
     // ---- keeper steps (rollup) ----
 
     pub fn open_round(ctx: Context<OpenRound>, lock_ts: i64, close_ts: i64) -> Result<()> {

@@ -1,5 +1,5 @@
-//! PLAN 5, cleanup: tests 45-46. Bets close at pay-out; close_round pays the treasury, commits the
-//! slot to Solana and frees it for the next round, with the pool private again.
+//! PLAN 5, cleanup: tests 45-46. Bets close at pay-out; close_round pays the treasury and frees the
+//! slot for the next round, with the pool private again (it does not save the slot to Solana).
 
 use crate::common::*;
 use solana_signer::Signer;
@@ -30,7 +30,7 @@ fn t45_every_bet_closes_at_pay_out_and_its_rent_returns_to_the_slot() {
 }
 
 #[test]
-fn t46_close_waits_for_every_payout_then_frees_and_commits_the_slot() {
+fn t46_close_waits_for_every_payout_then_frees_the_slot_without_saving_it() {
     let mut g = Game::new();
     expect_code(g.try_close(), code::WRONG_STATE); // nothing to close
     let ps = g.players(2, 50 * USD);
@@ -48,9 +48,10 @@ fn t46_close_waits_for_every_payout_then_frees_and_commits_the_slot() {
     assert_eq!(slot.status, RoundStatus::Free);
     assert_eq!(slot.round_number, 1);
 
-    // committed: Solana's copy shows the finished round
+    // NOT saved to Solana each round: MagicBlock allows only 10 saves per delegated account, and a slot
+    // runs 24 rounds a day. Solana's copy is still the slot as it was handed to the rollup.
     let base = g.slot_on_base();
-    assert_eq!((base.status, base.round_number, base.result), (RoundStatus::Free, 1, slot.result));
+    assert_eq!((base.status, base.round_number), (RoundStatus::Free, 0));
 
     // and the slot runs the next round, with a fresh roster and the pool private again
     g.open();

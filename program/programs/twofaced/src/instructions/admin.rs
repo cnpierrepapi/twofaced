@@ -3,14 +3,18 @@
 
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
-use anchor_spl::token::{Mint, Token, TokenAccount};
-use anchor_lang::solana_program::{instruction::Instruction, program::invoke};
+use anchor_spl::token::{self, CloseAccount, Mint, Token, TokenAccount, Transfer as SplTransfer};
+use anchor_lang::solana_program::{
+    instruction::Instruction,
+    program::{invoke, invoke_signed},
+};
 use anchor_lang::system_program::{transfer as transfer_lamports, Transfer as LamportsTransfer};
-use ephemeral_rollups_sdk::access_control::instructions::CreateEphemeralPermissionCpi;
+use ephemeral_rollups_sdk::access_control::instructions::{CloseEphemeralPermissionCpi, CreateEphemeralPermissionCpi};
 use ephemeral_rollups_sdk::access_control::structs::EphemeralMembersArgs;
-use ephemeral_rollups_sdk::anchor::delegate;
+use ephemeral_rollups_sdk::anchor::{commit, delegate};
 use ephemeral_rollups_sdk::consts::{EPHEMERAL_VAULT_ID, MAGIC_PROGRAM_ID, PERMISSION_PROGRAM_ID};
 use ephemeral_rollups_sdk::cpi::DelegateConfig;
+use ephemeral_rollups_sdk::ephem::{FoldableIntentBuilder, MagicIntentBundleBuilder};
 
 use crate::constants::*;
 use crate::error::ErrorCode;
@@ -172,8 +176,92 @@ pub struct DelegateProfile<'info> {
     pub validator: Option<UncheckedAccount<'info>>,
 }
 
+// ---- teardown: give every lamport of rent back when the game ends ----
+
+/// Runs on the rollup: hands a free slot, its pool and its escrow back to Solana. Sweeps any stray
+/// USDC in the escrow to the treasury first and closes the pool's permission (its rent goes back to
+/// the slot). The one save here is the slot's first, so MagicBlock's 10-save limit never bites.
+#[commit]
+#[derive(Accounts)]
+pub struct RetireSlot<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ ErrorCode::NotAdmin)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, seeds = [SLOT_SEED, &slot.slot_id.to_le_bytes()], bump = slot.bump)]
+    pub slot: Box<Account<'info, RoundSlot>>,
+    #[account(mut, seeds = [POOL_SEED, slot.key().as_ref()], bump = pool.bump)]
+    pub pool: Box<Account<'info, Pool>>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = slot)]
+    pub slot_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = config.usdc_mint, token::authority = config.treasury)]
+    pub treasury_usdc: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the slot's ephemeral USDC account (address checked in the handler).
+    pub slot_eata: UncheckedAccount<'info>,
+    /// CHECK: the pool's permission PDA, checked by the permission program.
+    #[account(mut)]
+    pub pool_permission: UncheckedAccount<'info>,
+    /// CHECK: fixed program id.
+    #[account(address = PERMISSION_PROGRAM_ID)]
+    pub permission_program: UncheckedAccount<'info>,
+    /// CHECK: fixed account.
+    #[account(mut, address = EPHEMERAL_VAULT_ID)]
+    pub ephemeral_vault: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+    /// CHECK: fixed program id.
+    #[account(address = EPHEMERAL_SPL_TOKEN_PROGRAM_ID)]
+    pub ephemeral_token_program: UncheckedAccount<'info>,
+    /// CHECK: the rollup validator's magic fee vault, ["magic-fee-vault", validator] under the delegation
+    /// program. eSPL needs it because the escrow's owner (the slot) is itself delegated; without it the
+    /// TEE rejects the transaction with MissingAccount (found in the devnet rehearsal, 4 Dec). Optional
+    /// only because the older eSPL inside MagicSVM 0.3.1 accepts exactly 5 accounts; on devnet/mainnet
+    /// always pass it.
+    #[account(mut)]
+    pub magic_fee_vault: Option<UncheckedAccount<'info>>,
+}
+
+/// Runs on Solana after retire_slot: closes the slot, its pool and both escrow accounts. Every
+/// lamport (rent plus what is left of the slot's reserve) goes to the admin.
+#[derive(Accounts)]
+pub struct CloseSlot<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ ErrorCode::NotAdmin)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut, close = admin, seeds = [SLOT_SEED, &slot.slot_id.to_le_bytes()], bump = slot.bump)]
+    pub slot: Box<Account<'info, RoundSlot>>,
+    #[account(mut, close = admin, seeds = [POOL_SEED, slot.key().as_ref()], bump = pool.bump)]
+    pub pool: Box<Account<'info, Pool>>,
+    #[account(address = config.usdc_mint)]
+    pub usdc_mint: Box<Account<'info, Mint>>,
+    #[account(mut, associated_token::mint = usdc_mint, associated_token::authority = slot)]
+    pub slot_usdc: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the slot's ephemeral USDC account (address checked in the handler; closed by eSPL).
+    #[account(mut)]
+    pub slot_eata: UncheckedAccount<'info>,
+    /// CHECK: fixed program id.
+    #[account(address = EPHEMERAL_SPL_TOKEN_PROGRAM_ID)]
+    pub ephemeral_token_program: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+}
+
+/// Runs on Solana: closes the config; its rent goes to the admin.
+#[derive(Accounts)]
+pub struct CloseConfig<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(mut, close = admin, seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ ErrorCode::NotAdmin)]
+    pub config: Account<'info, Config>,
+}
+
 const INIT_EPHEMERAL_ATA_DISCRIMINATOR: u8 = 0;
 const DELEGATE_EPHEMERAL_ATA_DISCRIMINATOR: u8 = 4;
+const UNDELEGATE_EPHEMERAL_ATA_DISCRIMINATOR: u8 = 5;
+const CLOSE_EPHEMERAL_ATA_DISCRIMINATOR: u8 = 10;
+
+fn slot_eata_address(slot: &Pubkey, mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[slot.as_ref(), mint.as_ref()], &EPHEMERAL_SPL_TOKEN_PROGRAM_ID).0
+}
 
 pub fn handle_init_config(ctx: Context<InitConfig>, fee_bps: u16, min_bet: u64, max_bet: u64) -> Result<()> {
     require!(
@@ -323,6 +411,145 @@ pub fn handle_create_profile(ctx: Context<CreateProfile>) -> Result<()> {
     let profile = &mut ctx.accounts.profile;
     profile.player = ctx.accounts.player.key();
     profile.bump = ctx.bumps.profile;
+    Ok(())
+}
+
+pub fn handle_retire_slot(ctx: Context<RetireSlot>) -> Result<()> {
+    require!(ctx.accounts.slot.status == RoundStatus::Free, ErrorCode::SlotBusy);
+    let slot_key = ctx.accounts.slot.key();
+    require_keys_eq!(
+        ctx.accounts.slot_eata.key(),
+        slot_eata_address(&slot_key, &ctx.accounts.config.usdc_mint),
+        ErrorCode::BadConfig
+    );
+    let slot_id = ctx.accounts.slot.slot_id.to_le_bytes();
+    let slot_bump = [ctx.accounts.slot.bump];
+    let slot_seeds: &[&[u8]] = &[SLOT_SEED, &slot_id, &slot_bump];
+
+    // 1. Anything still in the escrow (only possible if someone sent USDC after close_round).
+    let left = ctx.accounts.slot_usdc.amount;
+    if left > 0 {
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                SplTransfer {
+                    from: ctx.accounts.slot_usdc.to_account_info(),
+                    to: ctx.accounts.treasury_usdc.to_account_info(),
+                    authority: ctx.accounts.slot.to_account_info(),
+                },
+                &[slot_seeds],
+            ),
+            left,
+        )?;
+    }
+
+    // 2. The pool's permission lives only on the rollup: close it, rent back to the slot.
+    if !ctx.accounts.pool_permission.data_is_empty() {
+        let pool_bump = [ctx.accounts.pool.bump];
+        let pool_seeds: &[&[u8]] = &[POOL_SEED, slot_key.as_ref(), &pool_bump];
+        CloseEphemeralPermissionCpi {
+            permissioned_account: ctx.accounts.pool.to_account_info(),
+            permission: ctx.accounts.pool_permission.to_account_info(),
+            payer: ctx.accounts.slot.to_account_info(),
+            authority: ctx.accounts.pool.to_account_info(),
+            vault: ctx.accounts.ephemeral_vault.to_account_info(),
+            magic_program: ctx.accounts.magic_program.to_account_info(),
+            permission_program: ctx.accounts.permission_program.to_account_info(),
+            authority_is_signer: false,
+        }
+        .invoke_signed(&[slot_seeds, pool_seeds])?;
+    }
+
+    // 3. The escrow back to Solana (eSPL), signed by its owner, the slot. The slot is itself delegated,
+    //    so the live eSPL also wants the validator's magic fee vault.
+    let mut metas = vec![
+        AccountMeta::new_readonly(slot_key, true),
+        AccountMeta::new(ctx.accounts.slot_usdc.key(), false),
+        AccountMeta::new_readonly(ctx.accounts.slot_eata.key(), false),
+        AccountMeta::new(ctx.accounts.magic_context.key(), false),
+        AccountMeta::new_readonly(ctx.accounts.magic_program.key(), false),
+    ];
+    let mut infos = vec![
+        ctx.accounts.slot.to_account_info(),
+        ctx.accounts.slot_usdc.to_account_info(),
+        ctx.accounts.slot_eata.to_account_info(),
+        ctx.accounts.magic_context.to_account_info(),
+        ctx.accounts.magic_program.to_account_info(),
+        ctx.accounts.ephemeral_token_program.to_account_info(),
+    ];
+    if let Some(vault) = ctx.accounts.magic_fee_vault.as_ref() {
+        metas.push(AccountMeta::new(vault.key(), false));
+        infos.push(vault.to_account_info());
+    }
+    invoke_signed(
+        &Instruction {
+            program_id: ctx.accounts.ephemeral_token_program.key(),
+            accounts: metas,
+            data: vec![UNDELEGATE_EPHEMERAL_ATA_DISCRIMINATOR],
+        },
+        &infos,
+        &[slot_seeds],
+    )?;
+
+    // 4. Slot and pool back to Solana, saved as they are now.
+    ctx.accounts.slot.exit(&crate::ID)?;
+    ctx.accounts.pool.exit(&crate::ID)?;
+    MagicIntentBundleBuilder::new(
+        ctx.accounts.admin.to_account_info(),
+        ctx.accounts.magic_context.to_account_info(),
+        ctx.accounts.magic_program.to_account_info(),
+    )
+    .commit_and_undelegate(&[ctx.accounts.slot.to_account_info(), ctx.accounts.pool.to_account_info()])
+    .build_and_invoke()?;
+    Ok(())
+}
+
+pub fn handle_close_slot(ctx: Context<CloseSlot>) -> Result<()> {
+    let slot_key = ctx.accounts.slot.key();
+    require_keys_eq!(
+        ctx.accounts.slot_eata.key(),
+        slot_eata_address(&slot_key, &ctx.accounts.usdc_mint.key()),
+        ErrorCode::BadConfig
+    );
+    let slot_id = ctx.accounts.slot.slot_id.to_le_bytes();
+    let slot_bump = [ctx.accounts.slot.bump];
+    let slot_seeds: &[&[u8]] = &[SLOT_SEED, &slot_id, &slot_bump];
+
+    // The escrow's eSPL account: rent to the admin.
+    invoke_signed(
+        &Instruction {
+            program_id: ctx.accounts.ephemeral_token_program.key(),
+            accounts: vec![
+                AccountMeta::new_readonly(slot_key, true),
+                AccountMeta::new(ctx.accounts.slot_eata.key(), false),
+                AccountMeta::new(ctx.accounts.admin.key(), false),
+            ],
+            data: vec![CLOSE_EPHEMERAL_ATA_DISCRIMINATOR],
+        },
+        &[
+            ctx.accounts.slot.to_account_info(),
+            ctx.accounts.slot_eata.to_account_info(),
+            ctx.accounts.admin.to_account_info(),
+            ctx.accounts.ephemeral_token_program.to_account_info(),
+        ],
+        &[slot_seeds],
+    )?;
+
+    // The escrow's USDC token account: rent to the admin.
+    token::close_account(CpiContext::new_with_signer(
+        ctx.accounts.token_program.key(),
+        CloseAccount {
+            account: ctx.accounts.slot_usdc.to_account_info(),
+            destination: ctx.accounts.admin.to_account_info(),
+            authority: ctx.accounts.slot.to_account_info(),
+        },
+        &[slot_seeds],
+    ))?;
+    // slot and pool close on exit (`close = admin`), reserve included.
+    Ok(())
+}
+
+pub fn handle_close_config(_ctx: Context<CloseConfig>) -> Result<()> {
     Ok(())
 }
 

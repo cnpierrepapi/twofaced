@@ -53,4 +53,7 @@ pub const DEFAULT_MAX_BET: u64 = 100_000_000;
 pub const DEFAULT_FEE_BPS: u16 = 300;
 
 /// Lamports a slot keeps for the rent of the ephemeral accounts it sponsors (bets, permissions).
-pub const SLOT_SPONSOR_LAMPORTS: u64 = 200_000_000;
+/// Rollup rent is (bytes + 60) * 32 lamports: a bet plus its permission is ~10k lamports, so a full
+/// 32-player round holds ~0.0003 SOL, refunded at pay-out. 0.005 SOL leaves >10x headroom, and
+/// close_slot returns whatever is left to the admin.
+pub const SLOT_SPONSOR_LAMPORTS: u64 = 5_000_000;

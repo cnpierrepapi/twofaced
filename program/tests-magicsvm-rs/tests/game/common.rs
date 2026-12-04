@@ -87,6 +87,8 @@ pub mod code {
     pub const UNPAID_PLAYERS: u32 = 6023;
     /// PROPOSED (3 Dec), not in error.rs yet: appended after NotImplemented so no code moves.
     pub const TOO_LATE: u32 = 6027;
+    /// Anchor: the account is owned by a different program (e.g. still delegated).
+    pub const ACCOUNT_OWNED_BY_WRONG_PROGRAM: u32 = 3007;
     /// Anchor: a seeds constraint was violated.
     pub const CONSTRAINT_SEEDS: u32 = 2006;
     /// Anchor: token::authority constraint was violated.
@@ -541,6 +543,38 @@ impl Game {
         try_send(&mut self.svm, Ephemeral, &[&k], &[i])
     }
 
+    /// retire_slot on the rollup, signed by `signer` (the keeper pays the fee so the admin's
+    /// lamports only move by what the program sends it).
+    pub fn try_retire(&mut self, signer: &Keypair) -> TxResult {
+        let k = self.keeper.insecure_clone();
+        let i = self.ix_retire_slot(&signer.pubkey());
+        try_send(&mut self.svm, Ephemeral, &[&k, signer], &[i])
+    }
+
+    /// close_slot on Solana, signed by `signer`; the keeper pays the fee.
+    pub fn try_close_slot(&mut self, signer: &Keypair) -> TxResult {
+        let k = self.keeper.insecure_clone();
+        let i = self.ix_close_slot(&signer.pubkey());
+        try_send(&mut self.svm, Base, &[&k, signer], &[i])
+    }
+
+    /// close_config on Solana, signed by `signer`; the keeper pays the fee.
+    pub fn try_close_config(&mut self, signer: &Keypair) -> TxResult {
+        let k = self.keeper.insecure_clone();
+        let i = self.ix_close_config(&signer.pubkey());
+        try_send(&mut self.svm, Base, &[&k, signer], &[i])
+    }
+
+    /// Lamports of an account on Solana (0 if it doesn't exist).
+    pub fn base_lamports(&self, address: &Address) -> u64 {
+        self.svm.get_account(address).map(|a| a.lamports).unwrap_or(0)
+    }
+
+    /// Owner of an account on Solana.
+    pub fn base_owner(&self, address: &Address) -> Option<Address> {
+        self.svm.get_account(address).filter(|a| a.lamports > 0).map(|a| a.owner)
+    }
+
     /// Opens a round, places every planned bet (player i = roster index i), makes the challenges
     /// (challenger, target, says_lie), locks at `lock_price` and settles at `close_price`.
     pub fn play_round(
@@ -809,10 +843,60 @@ impl Game {
                 slot_usdc: pk(&ata(&slot, &self.usdc)),
                 treasury_usdc: pk(&ata(&self.treasury.pubkey(), &self.usdc)),
                 token_program: pk(&TOKEN_PROGRAM_ID),
-                magic_program: pk(&MAGIC_PROGRAM_ID),
-                magic_context: pk(&MAGIC_CONTEXT_ID),
             },
         )
+    }
+
+    /// Rollup: hand the slot, its pool and its escrow back to Solana (admin only, slot must be Free).
+    pub fn ix_retire_slot(&self, admin: &Address) -> Instruction {
+        let slot = slot_pda(self.slot_id);
+        let pool = pool_pda(&slot);
+        ix(
+            instruction::RetireSlot {},
+            accounts::RetireSlot {
+                admin: pk(admin),
+                config: pk(&config_pda()),
+                slot: pk(&slot),
+                pool: pk(&pool),
+                slot_usdc: pk(&ata(&slot, &self.usdc)),
+                treasury_usdc: pk(&ata(&self.treasury.pubkey(), &self.usdc)),
+                slot_eata: pk(&eata(&slot, &self.usdc)),
+                pool_permission: pk(&permission_pda(&pool)),
+                permission_program: pk(&PERMISSION_PROGRAM_ID),
+                ephemeral_vault: pk(&EPHEMERAL_VAULT_ID),
+                token_program: pk(&TOKEN_PROGRAM_ID),
+                ephemeral_token_program: pk(&ESPL_TOKEN_PROGRAM_ID),
+                magic_program: pk(&MAGIC_PROGRAM_ID),
+                magic_context: pk(&MAGIC_CONTEXT_ID),
+                // MagicSVM 0.3.1's eSPL takes exactly 5 accounts; devnet/mainnet pass the validator's
+                // magic fee vault here (see admin.rs RetireSlot).
+                magic_fee_vault: None,
+            },
+        )
+    }
+
+    /// Solana: close the retired slot, its pool and both escrow accounts; every lamport to the admin.
+    pub fn ix_close_slot(&self, admin: &Address) -> Instruction {
+        let slot = slot_pda(self.slot_id);
+        ix(
+            instruction::CloseSlot {},
+            accounts::CloseSlot {
+                admin: pk(admin),
+                config: pk(&config_pda()),
+                slot: pk(&slot),
+                pool: pk(&pool_pda(&slot)),
+                usdc_mint: pk(&self.usdc),
+                slot_usdc: pk(&ata(&slot, &self.usdc)),
+                slot_eata: pk(&eata(&slot, &self.usdc)),
+                ephemeral_token_program: pk(&ESPL_TOKEN_PROGRAM_ID),
+                token_program: pk(&TOKEN_PROGRAM_ID),
+            },
+        )
+    }
+
+    /// Solana: close the config; its rent to the admin.
+    pub fn ix_close_config(&self, admin: &Address) -> Instruction {
+        ix(instruction::CloseConfig {}, accounts::CloseConfig { admin: pk(admin), config: pk(&config_pda()) })
     }
 
     pub fn ix_place_bet(&self, player: &Address, player_usdc: &Address, call: u8, real_side: u8, amount: u64) -> Instruction {

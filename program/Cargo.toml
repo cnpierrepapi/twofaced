@@ -8,6 +8,9 @@ resolver = "2"
 overflow-checks = true
 lto = "fat"
 codegen-units = 1
+# Size over speed: 25% smaller program = 25% less rent locked (549 KB -> 410 KB measured 4 Dec,
+# all MagicSVM tests pass, largest settle 183k of 1.4M compute units).
+opt-level = "z"
 [profile.release.build-override]
 opt-level = 3
 incremental = false
