@@ -20,10 +20,7 @@ pub struct Config {
     pub admin: Pubkey,
     pub keeper: Pubkey,
     pub treasury: Pubkey,
-    pub usdc_mint: Pubkey,
     pub fee_bps: u16,
-    pub min_bet: u64,
-    pub max_bet: u64,
     pub bump: u8,
 }
 
@@ -104,6 +101,11 @@ pub struct RoundSlot {
     pub fee: u64,
     pub dust: u64,
     pub paid_count: u8,
+    /// The table's stake token (wrapped SOL or USDC) and its bet limits, set once at init_slot.
+    /// Appended last so every earlier field keeps its offset.
+    pub mint: Pubkey,
+    pub min_bet: u64,
+    pub max_bet: u64,
 }
 
 /// The hidden side of a round: every bettor's real side and amount, plus results after
@@ -159,6 +161,8 @@ pub struct Profile {
     /// Challenges made / challenges read right.
     pub reads: u32,
     pub right_reads: u32,
-    /// Net result across rounds in USDC base units (final payout minus stake).
+    /// Net result across rounds at non-SOL tables, in that token's base units (USDC: 6 decimals).
     pub net_pnl: i64,
+    /// Net result across rounds at SOL tables, in lamports.
+    pub net_pnl_sol: i64,
 }

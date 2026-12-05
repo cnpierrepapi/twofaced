@@ -8,11 +8,20 @@ pub const SLOT_SEED: &[u8] = b"slot";
 pub const POOL_SEED: &[u8] = b"pool";
 #[constant]
 pub const BET_SEED: &[u8] = b"bet";
+/// "player", not "profile": profiles gained a SOL P&L field on 5 Dec, so they live at new addresses
+/// (the old devnet ones are delegated and can't be resized).
 #[constant]
-pub const PROFILE_SEED: &[u8] = b"profile";
+pub const PROFILE_SEED: &[u8] = b"player";
+
+/// Wrapped SOL. Tables staked in it count P&L in Profile.net_pnl_sol.
+pub const NATIVE_MINT: Pubkey = pubkey!("So11111111111111111111111111111111111111112");
 
 /// Round slots per market, reused round after round (created and delegated once).
 pub const SLOTS_PER_MARKET: u8 = 4;
+/// Slots per table set (one stake token): 3 markets x 4 slots. slot_id = set * 12 + market * 4 + index.
+pub const SLOTS_PER_SET: u16 = MARKET_COUNT as u16 * SLOTS_PER_MARKET as u16;
+/// Table sets allowed (devnet runs 2: test-USDC 0-11, SOL 12-23; mainnet the same with real USDC).
+pub const MAX_TABLE_SETS: u16 = 4;
 /// Players per round in v1 (roster and pool arrays are fixed size).
 pub const MAX_PLAYERS: usize = 32;
 /// Challenges one player may make per round (mirrors settlement::MAX_CHALLENGES_PER_PLAYER).
@@ -47,10 +56,16 @@ pub fn feed_for_market(market: u8) -> Option<Pubkey> {
     }
 }
 
-/// USDC has 6 decimals: $1 = 1_000_000.
-pub const DEFAULT_MIN_BET: u64 = 1_000_000;
-pub const DEFAULT_MAX_BET: u64 = 100_000_000;
+/// Bet limits are per table (init_slot). His call 5 Dec: the lowest possible minimum (1 base unit)
+/// and no maximum, for both SOL and USDC.
+pub const DEFAULT_MIN_BET: u64 = 1;
+pub const DEFAULT_MAX_BET: u64 = u64::MAX;
 pub const DEFAULT_FEE_BPS: u16 = 300;
+
+/// slot_id -> market. Works for every table set (slot_id 0-11, 12-23, ...).
+pub fn market_of_slot(slot_id: u16) -> u8 {
+    ((slot_id / SLOTS_PER_MARKET as u16) % MARKET_COUNT as u16) as u8
+}
 
 /// Lamports a slot keeps for the rent of the ephemeral accounts it sponsors (bets, permissions).
 /// Rollup rent is (bytes + 60) * 32 lamports: a bet plus its permission is ~10k lamports, so a full

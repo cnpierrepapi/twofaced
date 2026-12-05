@@ -87,11 +87,15 @@ pub mod code {
     pub const UNPAID_PLAYERS: u32 = 6023;
     /// PROPOSED (3 Dec), not in error.rs yet: appended after NotImplemented so no code moves.
     pub const TOO_LATE: u32 = 6027;
+    /// Table limits that make no sense (min 0 or min > max).
+    pub const BAD_CONFIG: u32 = 6028;
     /// Anchor: the account is owned by a different program (e.g. still delegated).
     pub const ACCOUNT_OWNED_BY_WRONG_PROGRAM: u32 = 3007;
     /// Anchor: a seeds constraint was violated.
     pub const CONSTRAINT_SEEDS: u32 = 2006;
     /// Anchor: token::authority constraint was violated.
+    /// Anchor: token::mint constraint was violated (wrong stake token for the table).
+    pub const CONSTRAINT_TOKEN_MINT: u32 = 2014;
     pub const CONSTRAINT_TOKEN_OWNER: u32 = 2015;
     /// SPL Token: insufficient funds.
     pub const TOKEN_INSUFFICIENT_FUNDS: u32 = 1;
@@ -313,7 +317,19 @@ pub struct Game {
     pub keeper: Keypair,
     pub treasury: Keypair,
     pub usdc: Address,
+    /// Wrapped SOL (the native mint), the second table set's stake token.
+    pub wsol: Address,
+    /// The table the helpers act on, and its stake token.
     pub slot_id: u16,
+    pub mint: Address,
+}
+
+/// The harness's default table limits ($1 - $100), which the original betting tests check.
+pub const TEST_MIN: u64 = USD;
+pub const TEST_MAX: u64 = 100 * USD;
+/// Wrapped SOL's mint address.
+pub fn native_mint() -> Address {
+    ad(twofaced::NATIVE_MINT)
 }
 
 impl Game {
@@ -341,7 +357,17 @@ impl Game {
         for k in [&admin, &keeper, &treasury] {
             svm.airdrop(&k.pubkey(), 100 * LAMPORTS_PER_SOL).expect("airdrop");
         }
-        let mut game = Self { svm, admin, keeper, treasury, usdc: usdc.pubkey(), slot_id: SLOT_ID };
+        let usdc_address = usdc.pubkey();
+        let mut game = Self {
+            svm,
+            admin,
+            keeper,
+            treasury,
+            usdc: usdc_address,
+            wsol: native_mint(),
+            slot_id: SLOT_ID,
+            mint: usdc_address,
+        };
         game.set_time(START);
 
         // USDC: 6 decimals, admin is the mint authority.
@@ -369,19 +395,38 @@ impl Game {
         // The treasury's USDC on the rollup (also sets up the mint's global vault).
         let treasury = game.treasury.insecure_clone();
         game.deposit(&treasury, 1, true);
+
+        // Wrapped SOL: the native mint as Solana has it (no authority, 9 decimals), and the treasury's
+        // wrapped-SOL account on the rollup (sets up that mint's vault too).
+        if game.svm.get_account(&game.wsol).filter(|a| a.lamports > 0).is_none() {
+            let mut data = vec![0u8; MINT_SIZE];
+            data[44] = 9; // decimals
+            data[45] = 1; // initialized
+            let account = StockAccount { lamports: LAMPORTS_PER_SOL, data, owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0 };
+            game.svm.set_account(game.wsol, account).expect("native mint");
+        }
+        let wsol = game.wsol;
+        game.deposit_token(&treasury, &wsol, 1, true);
         game
     }
 
     pub fn init_config(&mut self) {
         let admin = self.admin.insecure_clone();
-        let i = self.ix_init_config(&admin.pubkey(), FEE_BPS, USD, 100 * USD);
+        let i = self.ix_init_config(&admin.pubkey(), FEE_BPS);
         send(&mut self.svm, Base, &[&admin], &[i], "init_config");
     }
 
+    /// A USDC table with the harness's default limits.
     pub fn setup_slot(&mut self, slot_id: u16) {
+        let usdc = self.usdc;
+        self.setup_table(slot_id, &usdc, TEST_MIN, TEST_MAX);
+    }
+
+    /// Any table: its stake token and bet limits. Does not switch the helpers to it (see use_table).
+    pub fn setup_table(&mut self, slot_id: u16, mint: &Address, min_bet: u64, max_bet: u64) {
         let admin = self.admin.insecure_clone();
         let keeper = self.keeper.insecure_clone();
-        let init = self.ix_init_slot(&admin.pubkey(), slot_id);
+        let init = self.ix_init_table(&admin.pubkey(), slot_id, mint, min_bet, max_bet);
         match try_send_cu(&mut self.svm, Base, &[&admin], &[compute_limit_ix(INIT_SLOT_COMPUTE_UNITS), init]) {
             Ok(units) if units > 150_000 => eprintln!("init_slot used {units} compute units"),
             Ok(_) => {}
@@ -391,6 +436,17 @@ impl Game {
         send(&mut self.svm, Base, &[&admin], &[delegate], "delegate_slot");
         let permission = self.ix_init_pool_permission(&keeper.pubkey(), slot_id);
         send(&mut self.svm, Ephemeral, &[&keeper], &[permission], "init_pool_permission");
+    }
+
+    /// Points every helper (bets, pay-outs, escrow, reads) at this table and its stake token.
+    pub fn use_table(&mut self, slot_id: u16) {
+        self.slot_id = slot_id;
+        self.mint = ad(self.slot().mint);
+    }
+
+    /// The price feed of the current table's market.
+    pub fn feed(&self) -> Address {
+        ad(twofaced::feed_for_market(twofaced::market_of_slot(self.slot_id)).expect("market"))
     }
 
     // ---- clock + oracle
@@ -415,45 +471,62 @@ impl Game {
 
     /// Moves `amount` USDC into `owner`'s rollup token account (eATA, delegated).
     pub fn deposit(&mut self, owner: &Keypair, amount: u64, init_vault: bool) {
+        let usdc = self.usdc;
+        self.deposit_token(owner, &usdc, amount, init_vault);
+    }
+
+    /// Moves `amount` of `mint` into `owner`'s rollup token account (eATA, delegated). USDC is minted
+    /// by the admin; wrapped SOL is made the way a wallet makes it: send lamports to the wrapped-SOL
+    /// account, then SyncNative.
+    pub fn deposit_token(&mut self, owner: &Keypair, mint: &Address, amount: u64, init_vault: bool) {
         let o = owner.pubkey();
-        let mut ixs = vec![
-            create_ata_ix(o, o, self.usdc),
-            mint_to_ix(self.usdc, ata(&o, &self.usdc), self.admin.pubkey(), amount),
-            InitializeEphemeralAtaBuilder { payer: o, user: o, mint: self.usdc }.instruction(),
-        ];
+        let mint = *mint;
+        let mut ixs = vec![create_ata_ix(o, o, mint)];
+        if mint == self.wsol {
+            ixs.push(system_instruction::transfer(&o, &ata(&o, &mint), amount));
+            ixs.push(Instruction {
+                program_id: TOKEN_PROGRAM_ID,
+                accounts: vec![AccountMeta::new(ata(&o, &mint), false)],
+                data: vec![17], // SyncNative
+            });
+        } else {
+            ixs.push(mint_to_ix(mint, ata(&o, &mint), self.admin.pubkey(), amount));
+        }
+        ixs.push(InitializeEphemeralAtaBuilder { payer: o, user: o, mint }.instruction());
         if init_vault {
-            let vault = GlobalVault::find_pda(&self.usdc).0;
-            ixs.push(InitializeGlobalVaultBuilder { payer: o, mint: self.usdc }.instruction());
-            ixs.push(create_ata_ix(o, vault, self.usdc));
+            let vault = GlobalVault::find_pda(&mint).0;
+            ixs.push(InitializeGlobalVaultBuilder { payer: o, mint }.instruction());
+            ixs.push(create_ata_ix(o, vault, mint));
             ixs.push(
-                DelegateEphemeralAtaBuilder {
-                    payer: o,
-                    user: vault,
-                    mint: self.usdc,
-                    validator: Some(self.svm.validator_identity()),
-                }
-                .instruction(),
+                DelegateEphemeralAtaBuilder { payer: o, user: vault, mint, validator: Some(self.svm.validator_identity()) }
+                    .instruction(),
             );
         }
-        ixs.push(DepositSplTokensBuilder { authority: o, user: o, mint: self.usdc, amount }.instruction());
+        ixs.push(DepositSplTokensBuilder { authority: o, user: o, mint, amount }.instruction());
         ixs.push(
-            DelegateEphemeralAtaBuilder {
-                payer: o,
-                user: o,
-                mint: self.usdc,
-                validator: Some(self.svm.validator_identity()),
-            }
-            .instruction(),
+            DelegateEphemeralAtaBuilder { payer: o, user: o, mint, validator: Some(self.svm.validator_identity()) }
+                .instruction(),
         );
         let admin = self.admin.insecure_clone();
-        send(&mut self.svm, Base, &[owner, &admin], &ixs, "deposit USDC");
+        // the admin signs only as USDC's mint authority
+        if mint == self.wsol {
+            send(&mut self.svm, Base, &[owner], &ixs, "deposit wrapped SOL");
+        } else {
+            send(&mut self.svm, Base, &[owner, &admin], &ixs, "deposit tokens");
+        }
     }
 
     /// A new wallet with SOL, `usdc` on the rollup, and a delegated profile.
     pub fn player(&mut self, usdc: u64) -> Keypair {
+        let usdc_mint = self.usdc;
+        self.player_with(&usdc_mint, usdc)
+    }
+
+    /// A new wallet with SOL for fees, `amount` of `mint` on the rollup, and a delegated profile.
+    pub fn player_with(&mut self, mint: &Address, amount: u64) -> Keypair {
         let p = Keypair::new();
-        self.svm.airdrop(&p.pubkey(), 10 * LAMPORTS_PER_SOL).expect("airdrop");
-        self.deposit(&p, usdc, false);
+        self.svm.airdrop(&p.pubkey(), 10 * LAMPORTS_PER_SOL + if *mint == self.wsol { amount } else { 0 }).expect("airdrop");
+        self.deposit_token(&p, mint, amount, false);
         let create = self.ix_create_profile(&p.pubkey());
         send(&mut self.svm, Base, &[&p], &[create], "create_profile");
         let delegate = self.ix_delegate_profile(&p.pubkey());
@@ -481,7 +554,7 @@ impl Game {
 
     /// place_bet + protect_bet in one transaction, as the app sends them.
     pub fn try_bet(&mut self, player: &Keypair, call: u8, real: u8, amount: u64) -> TxResult {
-        let place = self.ix_place_bet(&player.pubkey(), &ata(&player.pubkey(), &self.usdc), call, real, amount);
+        let place = self.ix_place_bet(&player.pubkey(), &ata(&player.pubkey(), &self.mint), call, real, amount);
         let protect = self.ix_protect_bet(&player.pubkey());
         try_send(&mut self.svm, Ephemeral, &[player], &[place, protect])
     }
@@ -514,9 +587,10 @@ impl Game {
     /// Moves the clock to the round's lock time, publishes `price` there, and locks.
     pub fn lock_at(&mut self, price: i64) {
         let lock_ts = self.slot().lock_ts;
+        let feed = self.feed();
         self.set_time(lock_ts);
-        self.set_feed(&sol_feed(), price, lock_ts);
-        expect_ok(self.try_lock(&sol_feed()), "lock_round");
+        self.set_feed(&feed, price, lock_ts);
+        expect_ok(self.try_lock(&feed), "lock_round");
     }
 
     pub fn try_settle(&mut self, feed: &Address) -> TxResult {
@@ -528,9 +602,10 @@ impl Game {
     /// Moves the clock to the round's close time, publishes `price` there, and settles.
     pub fn settle_at(&mut self, price: i64) {
         let close_ts = self.slot().close_ts;
+        let feed = self.feed();
         self.set_time(close_ts);
-        self.set_feed(&sol_feed(), price, close_ts);
-        expect_ok(self.try_settle(&sol_feed()), "settle_round");
+        self.set_feed(&feed, price, close_ts);
+        expect_ok(self.try_settle(&feed), "settle_round");
     }
 
     pub fn try_pay(&mut self, index: u8) -> TxResult {
@@ -660,12 +735,18 @@ impl Game {
 
     /// A wallet's USDC on the rollup.
     pub fn usdc_of(&self, owner: &Address) -> u64 {
-        let data = self.raw(&ata(owner, &self.usdc)).unwrap_or_else(|| panic!("no USDC account for {owner}"));
+        self.tokens_of(owner, &self.usdc)
+    }
+
+    /// A wallet's balance of `mint` on the rollup.
+    pub fn tokens_of(&self, owner: &Address, mint: &Address) -> u64 {
+        let data = self.raw(&ata(owner, mint)).unwrap_or_else(|| panic!("no {mint} account for {owner}"));
         u64::from_le_bytes(data[64..72].try_into().unwrap())
     }
 
+    /// The current table's escrow, in its own token.
     pub fn escrow(&self) -> u64 {
-        self.usdc_of(&slot_pda(self.slot_id))
+        self.tokens_of(&slot_pda(self.slot_id), &self.mint)
     }
 
     /// What a viewer can read through the rollup's permission rules (None = logged-out viewer).
@@ -678,13 +759,12 @@ impl Game {
 
     // ---- instruction builders
 
-    pub fn ix_init_config(&self, admin: &Address, fee_bps: u16, min_bet: u64, max_bet: u64) -> Instruction {
+    pub fn ix_init_config(&self, admin: &Address, fee_bps: u16) -> Instruction {
         ix(
-            instruction::InitConfig { fee_bps, min_bet, max_bet },
+            instruction::InitConfig { fee_bps },
             accounts::InitConfig {
                 admin: pk(admin),
                 config: pk(&config_pda()),
-                usdc_mint: pk(&self.usdc),
                 keeper: pk(&self.keeper.pubkey()),
                 treasury: pk(&self.treasury.pubkey()),
                 system_program: system_program::ID,
@@ -692,19 +772,24 @@ impl Game {
         )
     }
 
+    /// A USDC table with the harness's default limits.
     pub fn ix_init_slot(&self, admin: &Address, slot_id: u16) -> Instruction {
+        self.ix_init_table(admin, slot_id, &self.usdc, TEST_MIN, TEST_MAX)
+    }
+
+    pub fn ix_init_table(&self, admin: &Address, slot_id: u16, mint: &Address, min_bet: u64, max_bet: u64) -> Instruction {
         let slot = slot_pda(slot_id);
-        let slot_eata = eata(&slot, &self.usdc);
+        let slot_eata = eata(&slot, mint);
         let buffer = Address::find_program_address(&[b"buffer", slot_eata.as_ref()], &ESPL_TOKEN_PROGRAM_ID).0;
         ix(
-            instruction::InitSlot { slot_id },
+            instruction::InitSlot { slot_id, min_bet, max_bet },
             accounts::InitSlot {
                 admin: pk(admin),
                 config: pk(&config_pda()),
                 slot: pk(&slot),
                 pool: pk(&pool_pda(&slot)),
-                usdc_mint: pk(&self.usdc),
-                slot_usdc: pk(&ata(&slot, &self.usdc)),
+                mint: pk(mint),
+                slot_tokens: pk(&ata(&slot, mint)),
                 slot_eata: pk(&slot_eata),
                 slot_eata_buffer: pk(&buffer),
                 slot_eata_record: pk(&delegation_record_pda_from_delegated_account(&slot_eata)),
@@ -849,8 +934,8 @@ impl Game {
                 config: pk(&config_pda()),
                 slot: pk(&slot),
                 pool: pk(&pool_pda(&slot)),
-                slot_usdc: pk(&ata(&slot, &self.usdc)),
-                treasury_usdc: pk(&ata(&self.treasury.pubkey(), &self.usdc)),
+                slot_tokens: pk(&ata(&slot, &self.mint)),
+                treasury_tokens: pk(&ata(&self.treasury.pubkey(), &self.mint)),
                 token_program: pk(&TOKEN_PROGRAM_ID),
             },
         )
@@ -867,9 +952,9 @@ impl Game {
                 config: pk(&config_pda()),
                 slot: pk(&slot),
                 pool: pk(&pool),
-                slot_usdc: pk(&ata(&slot, &self.usdc)),
-                treasury_usdc: pk(&ata(&self.treasury.pubkey(), &self.usdc)),
-                slot_eata: pk(&eata(&slot, &self.usdc)),
+                slot_tokens: pk(&ata(&slot, &self.mint)),
+                treasury_tokens: pk(&ata(&self.treasury.pubkey(), &self.mint)),
+                slot_eata: pk(&eata(&slot, &self.mint)),
                 pool_permission: pk(&permission_pda(&pool)),
                 permission_program: pk(&PERMISSION_PROGRAM_ID),
                 ephemeral_vault: pk(&EPHEMERAL_VAULT_ID),
@@ -894,9 +979,9 @@ impl Game {
                 config: pk(&config_pda()),
                 slot: pk(&slot),
                 pool: pk(&pool_pda(&slot)),
-                usdc_mint: pk(&self.usdc),
-                slot_usdc: pk(&ata(&slot, &self.usdc)),
-                slot_eata: pk(&eata(&slot, &self.usdc)),
+                mint: pk(&self.mint),
+                slot_tokens: pk(&ata(&slot, &self.mint)),
+                slot_eata: pk(&eata(&slot, &self.mint)),
                 ephemeral_token_program: pk(&ESPL_TOKEN_PROGRAM_ID),
                 token_program: pk(&TOKEN_PROGRAM_ID),
             },
@@ -908,8 +993,8 @@ impl Game {
         ix(instruction::CloseConfig {}, accounts::CloseConfig { admin: pk(admin), config: pk(&config_pda()) })
     }
 
-    pub fn ix_place_bet(&self, player: &Address, player_usdc: &Address, call: u8, real_side: u8, amount: u64) -> Instruction {
-        self.ix_place_bet_with(player, &bet_pda(&slot_pda(self.slot_id), player), player_usdc, call, real_side, amount)
+    pub fn ix_place_bet(&self, player: &Address, player_tokens: &Address, call: u8, real_side: u8, amount: u64) -> Instruction {
+        self.ix_place_bet_with(player, &bet_pda(&slot_pda(self.slot_id), player), player_tokens, call, real_side, amount)
     }
 
     /// place_bet with every account spelled out, for the "bet is bound to the signer" tests.
@@ -917,7 +1002,7 @@ impl Game {
         &self,
         player: &Address,
         bet: &Address,
-        player_usdc: &Address,
+        player_tokens: &Address,
         call: u8,
         real_side: u8,
         amount: u64,
@@ -931,8 +1016,8 @@ impl Game {
                 slot: pk(&slot),
                 pool: pk(&pool_pda(&slot)),
                 bet: pk(bet),
-                player_usdc: pk(player_usdc),
-                slot_usdc: pk(&ata(&slot, &self.usdc)),
+                player_tokens: pk(player_tokens),
+                slot_tokens: pk(&ata(&slot, &self.mint)),
                 token_program: pk(&TOKEN_PROGRAM_ID),
                 vault: pk(&EPHEMERAL_VAULT_ID),
                 magic_program: pk(&MAGIC_PROGRAM_ID),
@@ -977,8 +1062,8 @@ impl Game {
                 player: pk(player),
                 bet: pk(&bet),
                 bet_permission: pk(&permission_pda(&bet)),
-                player_usdc: pk(&ata(player, &self.usdc)),
-                slot_usdc: pk(&ata(&slot, &self.usdc)),
+                player_tokens: pk(&ata(player, &self.mint)),
+                slot_tokens: pk(&ata(&slot, &self.mint)),
                 profile: pk(&profile_pda(player)),
                 permission_program: pk(&PERMISSION_PROGRAM_ID),
                 token_program: pk(&TOKEN_PROGRAM_ID),

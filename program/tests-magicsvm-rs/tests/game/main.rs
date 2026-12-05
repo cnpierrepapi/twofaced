@@ -8,6 +8,7 @@ mod bar;
 mod betting;
 mod challenges;
 mod cleanup;
+mod currencies;
 mod late_keeper;
 mod max_round;
 mod opening;

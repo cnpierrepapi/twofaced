@@ -14,10 +14,12 @@ fn setup_makes_a_free_private_slot_on_the_rollup() {
     assert_eq!(ad(config.admin), g.admin.pubkey());
     assert_eq!(ad(config.keeper), g.keeper.pubkey());
     assert_eq!(ad(config.treasury), g.treasury.pubkey());
-    assert_eq!(ad(config.usdc_mint), g.usdc);
-    assert_eq!((config.fee_bps, config.min_bet, config.max_bet), (FEE_BPS, USD, 100 * USD));
+    assert_eq!(config.fee_bps, FEE_BPS);
 
+    // the table carries its own stake token and limits (5 Dec: one program, SOL and USDC tables)
     let slot = g.slot();
+    assert_eq!(ad(slot.mint), g.usdc);
+    assert_eq!((slot.min_bet, slot.max_bet), (TEST_MIN, TEST_MAX));
     assert_eq!(slot.slot_id, SLOT_ID);
     assert_eq!((slot.market, slot.slot_index), (twofaced::MARKET_SOL, 0));
     assert_eq!(slot.status, RoundStatus::Free);
@@ -69,13 +71,14 @@ fn t02_slot_for_an_unknown_market_is_rejected() {
     let mut g = Game::bare();
     g.init_config();
     let admin = g.admin.insecure_clone();
-    // markets are SOL, BTC, WIF (0..3); slot 12 would be market 3
+    // 4 table sets of 12 (3 markets x 4 slots): slot ids 0..48; 48 would be past the last set
     let cu = compute_limit_ix(INIT_SLOT_COMPUTE_UNITS);
-    let i = g.ix_init_slot(&admin.pubkey(), 3 * 4);
+    let i = g.ix_init_slot(&admin.pubkey(), 48);
     expect_code(try_send(&mut g.svm, Base, &[&admin], &[cu.clone(), i]), code::UNKNOWN_MARKET);
-    // the last real slot (WIF, index 3) is fine
-    let i = g.ix_init_slot(&admin.pubkey(), 2 * 4 + 3);
-    expect_ok(try_send(&mut g.svm, Base, &[&admin], &[cu, i]), "init WIF slot 3");
+    // the last real slot (set 3, WIF, index 3) is fine
+    let i = g.ix_init_slot(&admin.pubkey(), 47);
+    expect_ok(try_send(&mut g.svm, Base, &[&admin], &[cu, i]), "init slot 47");
+    assert_eq!(twofaced::market_of_slot(47), twofaced::MARKET_WIF);
 }
 
 #[test]

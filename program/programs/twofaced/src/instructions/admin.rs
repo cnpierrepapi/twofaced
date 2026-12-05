@@ -39,7 +39,6 @@ pub struct InitConfig<'info> {
         bump
     )]
     pub config: Account<'info, Config>,
-    pub usdc_mint: Account<'info, Mint>,
     /// CHECK: any key; stored as the keeper that runs rounds.
     pub keeper: UncheckedAccount<'info>,
     /// CHECK: any key; stored as the fee recipient.
@@ -70,17 +69,17 @@ pub struct InitSlot<'info> {
         bump
     )]
     pub pool: Box<Account<'info, Pool>>,
-    #[account(address = config.usdc_mint)]
-    pub usdc_mint: Box<Account<'info, Mint>>,
-    /// The round's escrow: the slot's USDC account (delegated to the rollup as an eATA).
+    /// The table's stake token (wrapped SOL or USDC), stored on the slot.
+    pub mint: Box<Account<'info, Mint>>,
+    /// The round's escrow: the slot's token account (delegated to the rollup as an eATA).
     #[account(
         init,
         payer = admin,
-        associated_token::mint = usdc_mint,
+        associated_token::mint = mint,
         associated_token::authority = slot
     )]
-    pub slot_usdc: Box<Account<'info, TokenAccount>>,
-    /// CHECK: the slot's ephemeral USDC account, checked by the eSPL program.
+    pub slot_tokens: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the slot's ephemeral token account, checked by the eSPL program.
     #[account(mut)]
     pub slot_eata: UncheckedAccount<'info>,
     /// CHECK: delegation buffer for slot_eata, checked by the eSPL program.
@@ -179,7 +178,7 @@ pub struct DelegateProfile<'info> {
 // ---- teardown: give every lamport of rent back when the game ends ----
 
 /// Runs on the rollup: hands a free slot, its pool and its escrow back to Solana. Sweeps any stray
-/// USDC in the escrow to the treasury first and closes the pool's permission (its rent goes back to
+/// tokens in the escrow to the treasury first and closes the pool's permission (its rent goes back to
 /// the slot). The one save here is the slot's first, so MagicBlock's 10-save limit never bites.
 #[commit]
 #[derive(Accounts)]
@@ -192,11 +191,11 @@ pub struct RetireSlot<'info> {
     pub slot: Box<Account<'info, RoundSlot>>,
     #[account(mut, seeds = [POOL_SEED, slot.key().as_ref()], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = slot)]
-    pub slot_usdc: Box<Account<'info, TokenAccount>>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = config.treasury)]
-    pub treasury_usdc: Box<Account<'info, TokenAccount>>,
-    /// CHECK: the slot's ephemeral USDC account (address checked in the handler).
+    #[account(mut, token::mint = slot.mint, token::authority = slot)]
+    pub slot_tokens: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = slot.mint, token::authority = config.treasury)]
+    pub treasury_tokens: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the slot's ephemeral token account (address checked in the handler).
     pub slot_eata: UncheckedAccount<'info>,
     /// CHECK: the pool's permission PDA, checked by the permission program.
     #[account(mut)]
@@ -232,11 +231,11 @@ pub struct CloseSlot<'info> {
     pub slot: Box<Account<'info, RoundSlot>>,
     #[account(mut, close = admin, seeds = [POOL_SEED, slot.key().as_ref()], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
-    #[account(address = config.usdc_mint)]
-    pub usdc_mint: Box<Account<'info, Mint>>,
-    #[account(mut, associated_token::mint = usdc_mint, associated_token::authority = slot)]
-    pub slot_usdc: Box<Account<'info, TokenAccount>>,
-    /// CHECK: the slot's ephemeral USDC account (address checked in the handler; closed by eSPL).
+    #[account(address = slot.mint)]
+    pub mint: Box<Account<'info, Mint>>,
+    #[account(mut, associated_token::mint = mint, associated_token::authority = slot)]
+    pub slot_tokens: Box<Account<'info, TokenAccount>>,
+    /// CHECK: the slot's ephemeral token account (address checked in the handler; closed by eSPL).
     #[account(mut)]
     pub slot_eata: UncheckedAccount<'info>,
     /// CHECK: fixed program id.
@@ -263,26 +262,21 @@ fn slot_eata_address(slot: &Pubkey, mint: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[slot.as_ref(), mint.as_ref()], &EPHEMERAL_SPL_TOKEN_PROGRAM_ID).0
 }
 
-pub fn handle_init_config(ctx: Context<InitConfig>, fee_bps: u16, min_bet: u64, max_bet: u64) -> Result<()> {
-    require!(
-        fee_bps as u64 <= crate::settlement::BPS && min_bet > 0 && min_bet <= max_bet,
-        ErrorCode::BadConfig
-    );
+pub fn handle_init_config(ctx: Context<InitConfig>, fee_bps: u16) -> Result<()> {
+    require!(fee_bps as u64 <= crate::settlement::BPS, ErrorCode::BadConfig);
     let config = &mut ctx.accounts.config;
     config.admin = ctx.accounts.admin.key();
     config.keeper = ctx.accounts.keeper.key();
     config.treasury = ctx.accounts.treasury.key();
-    config.usdc_mint = ctx.accounts.usdc_mint.key();
     config.fee_bps = fee_bps;
-    config.min_bet = min_bet;
-    config.max_bet = max_bet;
     config.bump = ctx.bumps.config;
     Ok(())
 }
 
-pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16) -> Result<()> {
-    let market = (slot_id / SLOTS_PER_MARKET as u16) as u8;
-    require!(market < MARKET_COUNT, ErrorCode::UnknownMarket);
+pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16, min_bet: u64, max_bet: u64) -> Result<()> {
+    require!(slot_id < SLOTS_PER_SET * MAX_TABLE_SETS, ErrorCode::UnknownMarket);
+    require!(min_bet > 0 && min_bet <= max_bet, ErrorCode::BadConfig);
+    let market = market_of_slot(slot_id);
 
     let slot = &mut ctx.accounts.slot;
     slot.slot_id = slot_id;
@@ -291,6 +285,9 @@ pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16) -> Result<()> {
     slot.bump = ctx.bumps.slot;
     slot.status = RoundStatus::Free;
     slot.roster = [RosterEntry::default(); MAX_PLAYERS];
+    slot.mint = ctx.accounts.mint.key();
+    slot.min_bet = min_bet;
+    slot.max_bet = max_bet;
     let slot_key = slot.key();
 
     let pool = &mut ctx.accounts.pool;
@@ -309,7 +306,7 @@ pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16) -> Result<()> {
         SLOT_SPONSOR_LAMPORTS,
     )?;
 
-    // The escrow: the slot's ephemeral USDC account, delegated to the rollup.
+    // The escrow: the slot's ephemeral token account, delegated to the rollup.
     let espl = ctx.accounts.ephemeral_token_program.key();
     invoke(
         &Instruction {
@@ -318,7 +315,7 @@ pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16) -> Result<()> {
                 AccountMeta::new(ctx.accounts.slot_eata.key(), false),
                 AccountMeta::new(ctx.accounts.admin.key(), true),
                 AccountMeta::new_readonly(slot_key, false),
-                AccountMeta::new_readonly(ctx.accounts.usdc_mint.key(), false),
+                AccountMeta::new_readonly(ctx.accounts.mint.key(), false),
                 AccountMeta::new_readonly(ctx.accounts.system_program.key(), false),
             ],
             data: vec![INIT_EPHEMERAL_ATA_DISCRIMINATOR],
@@ -327,7 +324,7 @@ pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16) -> Result<()> {
             ctx.accounts.slot_eata.to_account_info(),
             ctx.accounts.admin.to_account_info(),
             ctx.accounts.slot.to_account_info(),
-            ctx.accounts.usdc_mint.to_account_info(),
+            ctx.accounts.mint.to_account_info(),
             ctx.accounts.system_program.to_account_info(),
             ctx.accounts.ephemeral_token_program.to_account_info(),
         ],
@@ -419,22 +416,22 @@ pub fn handle_retire_slot(ctx: Context<RetireSlot>) -> Result<()> {
     let slot_key = ctx.accounts.slot.key();
     require_keys_eq!(
         ctx.accounts.slot_eata.key(),
-        slot_eata_address(&slot_key, &ctx.accounts.config.usdc_mint),
+        slot_eata_address(&slot_key, &ctx.accounts.slot.mint),
         ErrorCode::BadConfig
     );
     let slot_id = ctx.accounts.slot.slot_id.to_le_bytes();
     let slot_bump = [ctx.accounts.slot.bump];
     let slot_seeds: &[&[u8]] = &[SLOT_SEED, &slot_id, &slot_bump];
 
-    // 1. Anything still in the escrow (only possible if someone sent USDC after close_round).
-    let left = ctx.accounts.slot_usdc.amount;
+    // 1. Anything still in the escrow (only possible if someone sent tokens after close_round).
+    let left = ctx.accounts.slot_tokens.amount;
     if left > 0 {
         token::transfer(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 SplTransfer {
-                    from: ctx.accounts.slot_usdc.to_account_info(),
-                    to: ctx.accounts.treasury_usdc.to_account_info(),
+                    from: ctx.accounts.slot_tokens.to_account_info(),
+                    to: ctx.accounts.treasury_tokens.to_account_info(),
                     authority: ctx.accounts.slot.to_account_info(),
                 },
                 &[slot_seeds],
@@ -464,14 +461,14 @@ pub fn handle_retire_slot(ctx: Context<RetireSlot>) -> Result<()> {
     //    so the live eSPL also wants the validator's magic fee vault.
     let mut metas = vec![
         AccountMeta::new_readonly(slot_key, true),
-        AccountMeta::new(ctx.accounts.slot_usdc.key(), false),
+        AccountMeta::new(ctx.accounts.slot_tokens.key(), false),
         AccountMeta::new_readonly(ctx.accounts.slot_eata.key(), false),
         AccountMeta::new(ctx.accounts.magic_context.key(), false),
         AccountMeta::new_readonly(ctx.accounts.magic_program.key(), false),
     ];
     let mut infos = vec![
         ctx.accounts.slot.to_account_info(),
-        ctx.accounts.slot_usdc.to_account_info(),
+        ctx.accounts.slot_tokens.to_account_info(),
         ctx.accounts.slot_eata.to_account_info(),
         ctx.accounts.magic_context.to_account_info(),
         ctx.accounts.magic_program.to_account_info(),
@@ -508,7 +505,7 @@ pub fn handle_close_slot(ctx: Context<CloseSlot>) -> Result<()> {
     let slot_key = ctx.accounts.slot.key();
     require_keys_eq!(
         ctx.accounts.slot_eata.key(),
-        slot_eata_address(&slot_key, &ctx.accounts.usdc_mint.key()),
+        slot_eata_address(&slot_key, &ctx.accounts.mint.key()),
         ErrorCode::BadConfig
     );
     let slot_id = ctx.accounts.slot.slot_id.to_le_bytes();
@@ -535,11 +532,11 @@ pub fn handle_close_slot(ctx: Context<CloseSlot>) -> Result<()> {
         &[slot_seeds],
     )?;
 
-    // The escrow's USDC token account: rent to the admin.
+    // The escrow's token account: rent to the admin.
     token::close_account(CpiContext::new_with_signer(
         ctx.accounts.token_program.key(),
         CloseAccount {
-            account: ctx.accounts.slot_usdc.to_account_info(),
+            account: ctx.accounts.slot_tokens.to_account_info(),
             destination: ctx.accounts.admin.to_account_info(),
             authority: ctx.accounts.slot.to_account_info(),
         },

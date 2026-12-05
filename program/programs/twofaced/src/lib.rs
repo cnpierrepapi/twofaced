@@ -21,12 +21,13 @@ pub mod twofaced {
 
     // ---- setup (Solana, except init_pool_permission which runs on the rollup) ----
 
-    pub fn init_config(ctx: Context<InitConfig>, fee_bps: u16, min_bet: u64, max_bet: u64) -> Result<()> {
-        admin::handle_init_config(ctx, fee_bps, min_bet, max_bet)
+    pub fn init_config(ctx: Context<InitConfig>, fee_bps: u16) -> Result<()> {
+        admin::handle_init_config(ctx, fee_bps)
     }
 
-    pub fn init_slot(ctx: Context<InitSlot>, slot_id: u16) -> Result<()> {
-        admin::handle_init_slot(ctx, slot_id)
+    /// Creates a table: its stake token is the `mint` account passed in, with these bet limits.
+    pub fn init_slot(ctx: Context<InitSlot>, slot_id: u16, min_bet: u64, max_bet: u64) -> Result<()> {
+        admin::handle_init_slot(ctx, slot_id, min_bet, max_bet)
     }
 
     pub fn delegate_slot(ctx: Context<DelegateSlot>, slot_id: u16) -> Result<()> {

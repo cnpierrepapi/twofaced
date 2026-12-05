@@ -29,10 +29,10 @@ pub struct PlaceBet<'info> {
     /// CHECK: the player's private bet, created here as an ephemeral account.
     #[account(mut, eph, seeds = [BET_SEED, slot.key().as_ref(), player.key().as_ref()], bump)]
     pub bet: UncheckedAccount<'info>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = player)]
-    pub player_usdc: Box<Account<'info, TokenAccount>>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = slot)]
-    pub slot_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = slot.mint, token::authority = player)]
+    pub player_tokens: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = slot.mint, token::authority = slot)]
+    pub slot_tokens: Box<Account<'info, TokenAccount>>,
     pub token_program: Program<'info, Token>,
 }
 
@@ -87,10 +87,10 @@ pub struct PayOut<'info> {
     /// CHECK: the bet's permission PDA, closed here.
     #[account(mut)]
     pub bet_permission: UncheckedAccount<'info>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = player)]
-    pub player_usdc: Box<Account<'info, TokenAccount>>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = slot)]
-    pub slot_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = slot.mint, token::authority = player)]
+    pub player_tokens: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = slot.mint, token::authority = slot)]
+    pub slot_tokens: Box<Account<'info, TokenAccount>>,
     #[account(mut, seeds = [PROFILE_SEED, player.key().as_ref()], bump = profile.bump)]
     pub profile: Box<Account<'info, Profile>>,
     /// CHECK: fixed program id.
@@ -108,14 +108,14 @@ pub fn handle_place_bet(ctx: Context<PlaceBet>, call: u8, real_side: u8, amount:
     let player = ctx.accounts.player.key();
     {
         let slot = &ctx.accounts.slot;
-        let config = &ctx.accounts.config;
         require!(
             slot.status == RoundStatus::Open && now >= slot.open_ts && now < slot.lock_ts,
             ErrorCode::BettingClosed
         );
         require!(valid_side(call) && valid_side(real_side), ErrorCode::BadSide);
-        require!(amount >= config.min_bet, ErrorCode::BetTooSmall);
-        require!(amount <= config.max_bet, ErrorCode::BetTooLarge);
+        // limits belong to the table (his call 5 Dec: lowest possible minimum, no maximum)
+        require!(amount >= slot.min_bet, ErrorCode::BetTooSmall);
+        require!(amount <= slot.max_bet, ErrorCode::BetTooLarge);
         let n = slot.player_count as usize;
         require!(!slot.roster[..n].iter().any(|e| e.player == player), ErrorCode::AlreadyBet);
         require!(n < MAX_PLAYERS, ErrorCode::RoundFull);
@@ -126,8 +126,8 @@ pub fn handle_place_bet(ctx: Context<PlaceBet>, call: u8, real_side: u8, amount:
         CpiContext::new(
             ctx.accounts.token_program.key(),
             SplTransfer {
-                from: ctx.accounts.player_usdc.to_account_info(),
-                to: ctx.accounts.slot_usdc.to_account_info(),
+                from: ctx.accounts.player_tokens.to_account_info(),
+                to: ctx.accounts.slot_tokens.to_account_info(),
                 authority: ctx.accounts.player.to_account_info(),
             },
         ),
@@ -248,8 +248,8 @@ pub fn handle_pay_out(ctx: Context<PayOut>, index: u8) -> Result<()> {
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 SplTransfer {
-                    from: ctx.accounts.slot_usdc.to_account_info(),
-                    to: ctx.accounts.player_usdc.to_account_info(),
+                    from: ctx.accounts.slot_tokens.to_account_info(),
+                    to: ctx.accounts.player_tokens.to_account_info(),
                     authority: ctx.accounts.slot.to_account_info(),
                 },
                 &[slot_seeds],
@@ -280,10 +280,15 @@ pub fn handle_pay_out(ctx: Context<PayOut>, index: u8) -> Result<()> {
     }
     profile.reads += entry.challenge_count as u32;
     profile.right_reads += right_reads;
-    profile.net_pnl = profile
-        .net_pnl
-        .checked_add(payout as i64 - amount as i64)
-        .ok_or(ErrorCode::Overflow)?;
+    // P&L per currency: SOL tables in lamports, the others in their token's units. There is no bet
+    // maximum, so these score counters saturate rather than fail: a stats overflow must never block a
+    // pay-out (the money above has already moved exactly).
+    let change = (payout as i128 - amount as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+    if ctx.accounts.slot.mint == NATIVE_MINT {
+        profile.net_pnl_sol = profile.net_pnl_sol.saturating_add(change);
+    } else {
+        profile.net_pnl = profile.net_pnl.saturating_add(change);
+    }
 
     // close the bet (and its permission); rent goes back to the slot. Rollup-only accounts hold no
     // lamports (their rent sits in the ephemeral vault), so existence is checked on the data.

@@ -84,10 +84,10 @@ pub struct CloseRound<'info> {
     pub slot: Box<Account<'info, RoundSlot>>,
     #[account(mut, seeds = [POOL_SEED, slot.key().as_ref()], bump = pool.bump)]
     pub pool: Box<Account<'info, Pool>>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = slot)]
-    pub slot_usdc: Box<Account<'info, TokenAccount>>,
-    #[account(mut, token::mint = config.usdc_mint, token::authority = config.treasury)]
-    pub treasury_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = slot.mint, token::authority = slot)]
+    pub slot_tokens: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = slot.mint, token::authority = config.treasury)]
+    pub treasury_tokens: Box<Account<'info, TokenAccount>>,
     pub token_program: Program<'info, Token>,
 }
 
@@ -323,7 +323,7 @@ pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
     require!(slot.paid_count == slot.player_count, ErrorCode::UnpaidPlayers);
 
     // Everything left in the escrow is fee + rounding dust (plus anything sent to it by mistake).
-    let left = ctx.accounts.slot_usdc.amount;
+    let left = ctx.accounts.slot_tokens.amount;
     if left > 0 {
         let slot_id = slot.slot_id.to_le_bytes();
         let slot_bump = [slot.bump];
@@ -332,8 +332,8 @@ pub fn handle_close_round(ctx: Context<CloseRound>) -> Result<()> {
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.key(),
                 SplTransfer {
-                    from: ctx.accounts.slot_usdc.to_account_info(),
-                    to: ctx.accounts.treasury_usdc.to_account_info(),
+                    from: ctx.accounts.slot_tokens.to_account_info(),
+                    to: ctx.accounts.treasury_tokens.to_account_info(),
                     authority: ctx.accounts.slot.to_account_info(),
                 },
                 &[slot_seeds],
