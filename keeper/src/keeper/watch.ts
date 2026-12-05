@@ -10,6 +10,8 @@ export interface WatchInput {
   feedAge: Record<number, number | null>; // market -> seconds since the feed's publish time (null = unreadable)
   keeperLamports: number | null;
   timing?: Timing;
+  /** lanes expected to open rounds (retired lanes only drain); default: every lane present */
+  activeLanes?: number[];
 }
 
 /** Extra seconds past the program's own window before the watcher calls it stuck (the keeper gets a chance). */
@@ -42,10 +44,10 @@ export function findAnomalies(w: WatchInput): Anomaly[] {
   const boundary = Math.floor(now / timing.spacing) * timing.spacing;
   if (now - boundary > 60) {
     // one round per lane (market x table set); without lanes, one per market
-    const lanes = [...new Set(w.slots.map((s) => s.lane ?? s.market))].sort((a, b) => a - b);
+    const lanes = (w.activeLanes ?? [...new Set(w.slots.map((s) => s.lane ?? s.market))]).slice().sort((a, b) => a - b);
     for (const l of lanes) {
       if (!w.slots.some((s) => (s.lane ?? s.market) === l && s.lockTs === boundary + timing.betting)) {
-        const market = w.slots.find((s) => (s.lane ?? s.market) === l)!.market;
+        const market = w.slots.find((s) => (s.lane ?? s.market) === l)?.market ?? l % 3;
         out.push({ code: "no_round", market, lane: l, detail: `no round opened for the ${new Date(boundary * 1000).toISOString()} slot` });
       }
     }

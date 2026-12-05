@@ -18,7 +18,7 @@ import {
   sleep, slotPda, u64, u8,
 } from "../chain.js";
 import { emit, nowSec } from "./events.js";
-import { canExit, currencyOf, pickStake, refillRule, setOf, type CurrencyCode } from "./lanes.js";
+import { ACTIVE_SETS, canExit, currencyOf, pickStake, refillRule, setOf, type CurrencyCode } from "./lanes.js";
 import type { Snapshot } from "./onchain.js";
 import type { Timing } from "./decide.js";
 
@@ -37,9 +37,9 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
   if (wallets.length < 2) throw new Error("test traffic needs at least 2 wallets");
   const planned = new Set<string>();
   const pickedTargets = new Map<string, Set<number>>();
-  /** wallet:set pairs sitting out while their money is on Solana */
+  /** wallet:token pairs sitting out while their money is on Solana */
   const away = new Set<string>();
-  const awayKey = (w: Keypair, set: number) => `${w.publicKey.toBase58()}:${set}`;
+  const awayKey = (w: Keypair, mint: PublicKey) => `${w.publicKey.toBase58()}:${mint.toBase58()}`;
   setInterval(() => { if (pickedTargets.size > 5000) pickedTargets.clear(); }, 600_000);
   emit("traffic_start", { wallets: wallets.length, join: JOIN_CHANCE, mode: timing.name, exitEveryMin: EXIT_EVERY_MS / 60_000 });
 
@@ -64,7 +64,6 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
     const lastBet = lockTs - margin;
     if (lastBet - now < 5) return;
     const code = currencyOf(mint).code;
-    const set = setOf(slotId);
     let n = 0;
     for (const w of wallets) {
       if (Math.random() > JOIN_CHANCE) continue;
@@ -77,7 +76,7 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
         const slot = slotPda(slotId);
         const bet = betPda(slotId, w.publicKey);
         void fire("bet", w, slotId, round, async () => {
-          if (away.has(awayKey(w, set))) return null; // money is out on Solana right now
+          if (away.has(awayKey(w, mint))) return null; // money is out on Solana right now
           const s = latest()?.slots.find((x) => x.slotId === slotId);
           if (s && s.roundNumber === round && s.players.some((p) => p.equals(w.publicKey))) return null; // already in (restart)
           return [
@@ -132,24 +131,22 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
     if (planned.size > 5000) planned.clear();
   }, 3000);
 
-  /** The two stake tokens, as the tables say (set 0 USDC, set 1 SOL). */
-  const mints = (): { set: number; mint: PublicKey; code: CurrencyCode }[] => {
-    const snap = latest();
-    const out: { set: number; mint: PublicKey; code: CurrencyCode }[] = [];
-    for (const set of [0, 1]) {
-      const s = snap?.slots.find((x) => setOf(x.slotId) === set);
-      if (s) out.push({ set, mint: s.mint, code: currencyOf(s.mint).code });
+  /** The stake tokens the live tables use (SOL and USDC), as the tables say. */
+  const mints = (): { mint: PublicKey; code: CurrencyCode }[] => {
+    const seen = new Map<string, { mint: PublicKey; code: CurrencyCode }>();
+    for (const s of latest()?.slots ?? []) {
+      if (ACTIVE_SETS.includes(setOf(s.slotId)) && !seen.has(s.mint.toBase58())) seen.set(s.mint.toBase58(), { mint: s.mint, code: currencyOf(s.mint).code });
     }
-    return out;
+    return [...seen.values()];
   };
 
   // ---- the refill chain, per currency
   const refill = async () => {
-    for (const { set, mint, code } of mints()) {
+    for (const { mint, code } of mints()) {
       const rule = refillRule(code);
       const balances: { w: Keypair; bal: bigint }[] = [];
       for (const w of wallets) {
-        if (away.has(awayKey(w, set))) continue;
+        if (away.has(awayKey(w, mint))) continue;
         try {
           const info = await (await er(w)).getAccountInfo(ata(w.publicKey, mint), "confirmed");
           balances.push({ w, bal: info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n });
@@ -208,17 +205,17 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
     if (exiting || !snap) return;
     const choices = mints();
     if (!choices.length) return;
-    const { set, mint, code } = pick(choices);
-    const free = wallets.filter((w) => !away.has(awayKey(w, set)) && canExit(w.publicKey.toBase58(), set, snap.slots));
+    const { mint, code } = pick(choices);
+    const free = wallets.filter((w) => !away.has(awayKey(w, mint)) && canExit(w.publicKey.toBase58(), mint.toBase58(), snap.slots));
     if (!free.length) return;
     const w = pick(free);
-    const key = awayKey(w, set);
+    const key = awayKey(w, mint);
     exiting = true;
     away.add(key);
     try {
       await sleep(5000); // let any bet already on its way land, then look again
       const again = latest();
-      if (!again || !canExit(w.publicKey.toBase58(), set, again.slots)) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "seat appeared" }); return; }
+      if (!again || !canExit(w.publicKey.toBase58(), mint.toBase58(), again.slots)) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "seat appeared" }); return; }
       const [eata] = deriveEphemeralAta(w.publicKey, mint);
       const info = await (await er(w)).getAccountInfo(ata(w.publicKey, mint), "confirmed");
       const bal = info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n;

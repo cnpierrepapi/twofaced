@@ -2,6 +2,7 @@
 // plain views decide.ts and watch.ts work on.
 import { Connection, PublicKey } from "@solana/web3.js";
 import { MARKETS, SLOT_IDS, coder, laneOf, poolPda, slotPda, statusName } from "../chain.js";
+import { DRAIN_SLOT_IDS } from "./lanes.js";
 import type { PriceView, SlotView, Status } from "./decide.js";
 import type { RevealInput } from "./watch.js";
 
@@ -51,18 +52,23 @@ export function slotView(slotId: number, raw: any, lamports: number): FullSlot {
   };
 }
 
+/** The live tables must all be readable; retired ones (lanes.ts) are read while they still exist and skipped after. */
 export async function readSnapshot(conn: Connection): Promise<Snapshot> {
-  const addrs = [...SLOT_IDS.map((s) => slotPda(s)), ...MARKETS.map((m) => m.feed)];
+  const ids = [...SLOT_IDS, ...DRAIN_SLOT_IDS];
+  const addrs = [...ids.map((s) => slotPda(s)), ...MARKETS.map((m) => m.feed)];
   const infos = await conn.getMultipleAccountsInfo(addrs, "confirmed");
   const slots: FullSlot[] = [];
-  SLOT_IDS.forEach((s, i) => {
+  ids.forEach((s, i) => {
     const info = infos[i];
-    if (!info || !info.data.length) throw new Error(`slot ${s} not readable on the rollup`);
+    if (!info || !info.data.length) {
+      if (DRAIN_SLOT_IDS.includes(s)) return;
+      throw new Error(`slot ${s} not readable on the rollup`);
+    }
     slots.push(slotView(s, coder.decode("RoundSlot", info.data), info.lamports));
   });
   const prices: Record<number, PriceView | null> = {};
   MARKETS.forEach((m, k) => {
-    const info = infos[SLOT_IDS.length + k];
+    const info = infos[ids.length + k];
     prices[m.id] = decodeFeed(m.feed, info?.owner, info?.data as Buffer | undefined);
   });
   return { slots, prices };

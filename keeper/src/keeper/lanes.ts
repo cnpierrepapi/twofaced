@@ -1,15 +1,24 @@
 // Table sets and lanes (5 Dec, PLAN 13). Pure: no network, no IDL.
-//   slot_id = set * 12 + market * 4 + index      set 0 = USDC tables (test-USDC on devnet), set 1 = SOL tables
+//   slot_id = set * 12 + market * 4 + index      set 1 = SOL tables (12-23), set 2 = USDC tables (24-35)
 //   lane    = set * 3 + market = floor(slot_id / 4)   each lane opens its own round every 15 minutes
+// Set 0 (0-11) is retired: after the 5 Dec reset the devnet rollup kept stale copies of the old game's escrows at
+// those addresses and refused bets there. The keeper only finishes what's left on set 0 and never opens a round.
 
 export const SLOTS_PER_MARKET = 4;
 export const MARKET_COUNT = 3;
 export const SLOTS_PER_SET = SLOTS_PER_MARKET * MARKET_COUNT;
-export const TABLE_SETS = 2;
-export const SLOT_IDS = Array.from({ length: SLOTS_PER_SET * TABLE_SETS }, (_, i) => i);
-export const LANES = Array.from({ length: MARKET_COUNT * TABLE_SETS }, (_, i) => i);
+export const ACTIVE_SETS = [1, 2];
+export const RETIRED_SETS = [0];
+const slotsOf = (sets: number[]) => sets.flatMap((s) => Array.from({ length: SLOTS_PER_SET }, (_, i) => s * SLOTS_PER_SET + i));
+const lanesOf = (sets: number[]) => sets.flatMap((s) => Array.from({ length: MARKET_COUNT }, (_, m) => s * MARKET_COUNT + m));
+/** The live tables. */
+export const SLOT_IDS = slotsOf(ACTIVE_SETS);
+export const LANES = lanesOf(ACTIVE_SETS);
+/** Retired tables: read and finished, never opened; skipped once closed. */
+export const DRAIN_SLOT_IDS = slotsOf(RETIRED_SETS);
+export const DRAIN_LANES = lanesOf(RETIRED_SETS);
 const MARKET_NAMES = ["SOL", "BTC", "WIF"];
-const SET_CURRENCY = ["USDC", "SOL"] as const;
+const SET_CURRENCY = ["USDC", "SOL", "USDC", "SOL"] as const;
 
 export const laneOf = (slotId: number) => Math.floor(slotId / SLOTS_PER_MARKET);
 export const marketOfLane = (lane: number) => lane % MARKET_COUNT;
@@ -52,11 +61,11 @@ export function refillRule(code: CurrencyCode): { below: bigint; amount: bigint;
 }
 
 /**
- * A bot may hand its balance back to Solana (to withdraw) only when no live table of that currency holds a seat of
- * theirs: a pay-out into an account that has left the rollup would fail and hold the round up.
+ * A bot may hand its balance back to Solana (to withdraw) only when no live table in that token holds a seat of
+ * theirs (retired tables included): a pay-out into an account that has left the rollup would fail and hold the round up.
  */
 export function canExit(
-  wallet: string, set: number, slots: { slotId: number; status: string; players: { toString(): string }[] }[],
+  wallet: string, mint: string, slots: { mint: { toString(): string }; status: string; players: { toString(): string }[] }[],
 ): boolean {
-  return !slots.some((s) => setOf(s.slotId) === set && s.status !== "free" && s.players.some((p) => p.toString() === wallet));
+  return !slots.some((s) => s.mint.toString() === mint && s.status !== "free" && s.players.some((p) => p.toString() === wallet));
 }

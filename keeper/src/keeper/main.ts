@@ -19,7 +19,7 @@ import {
   LANES, MARKETS, NETWORK, PROGRAM_ID, TxError, ata, base, betPda, computeLimit, configPda, currencyOf, er, i64, ix,
   keyFromEnvOr, laneName, loadKey, poolPda, poolPermission, profilePda, readConfig, send, sleep, slotPda, u8, units,
 } from "../chain.js";
-import { marketOfLane } from "./lanes.js";
+import { DRAIN_LANES, marketOfLane } from "./lanes.js";
 import { Action, Memory, PriceView, classifyError, decideMarket, noteDone, timingFor } from "./decide.js";
 import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, onEmit, readEvents, rpcKind } from "./events.js";
 import { alertFor, notifierFromEnv, watchSite } from "./alerts.js";
@@ -267,7 +267,7 @@ async function snapshotLoop() {
   }
 }
 
-async function laneLoop(lane: number) {
+async function laneLoop(lane: number, drainOnly = false) {
   const market = marketOfLane(lane);
   for (;;) {
     const tickStart = Date.now();
@@ -275,7 +275,10 @@ async function laneLoop(lane: number) {
     // decide only on a read taken after this lane's last step landed (no double sends on an old view)
     if (snap && latestAt > (actedAt[lane] ?? 0)) try {
       const now = nowSec();
-      const actions = decideMarket(lane, snap.slots, now, snap.prices[market], mem, TIMING).sort((x, y) => PRIORITY[x.kind] - PRIORITY[y.kind]);
+      const actions = decideMarket(lane, snap.slots, now, snap.prices[market], mem, TIMING)
+        // retired lanes only finish what's left: never open a round there
+        .filter((a) => !drainOnly || (a.kind !== "open" && a.kind !== "no_free_slot"))
+        .sort((x, y) => PRIORITY[x.kind] - PRIORITY[y.kind]);
       if (actions.some((a) => a.kind !== "wait" && a.kind !== "no_free_slot")) actedAt[lane] = Number.MAX_SAFE_INTEGER;
       // pay-outs go 3 per transaction (a full 32-player round: ~10 s instead of ~30 s)
       const paysBySlot = new Map<number, number[]>();
@@ -327,7 +330,7 @@ async function watchLoop() {
       }
       const feedAge: Record<number, number | null> = {};
       for (const m of MARKETS) feedAge[m.id] = snap.prices[m.id] ? now - snap.prices[m.id]!.publishTs : null;
-      const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), feedAge, keeperLamports, timing: TIMING });
+      const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), feedAge, keeperLamports, timing: TIMING, activeLanes: LANES });
       for (const l of LANES) {
         if (now - (lastTick[l] ?? startedAt) > 30) anomalies.push({ code: "keeper_loop_stalled", market: marketOfLane(l), lane: l, detail: `no keeper tick for ${now - (lastTick[l] ?? startedAt)}s` });
       }
@@ -452,6 +455,7 @@ async function main() {
   if (notifier) watchSite(process.env.WEB_HEALTH_URL || "https://app.twofaced.fun/healthz", (r) => emit("site", { name: "web app", ...r }));
   void snapshotLoop();
   for (const l of LANES) void laneLoop(l);
+  for (const l of DRAIN_LANES) void laneLoop(l, true);
   void watchLoop();
   if (process.env.TRAFFIC === "on") startTraffic(trafficWallets(), TIMING, () => latest);
 }

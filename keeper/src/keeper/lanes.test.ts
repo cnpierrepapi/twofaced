@@ -1,22 +1,28 @@
-// Table sets (5 Dec, PLAN 13): slots 0-11 = USDC tables (test-USDC on devnet), 12-23 = SOL tables (wrapped SOL).
-// A "lane" is one market in one table set: 6 lanes, each opening its own round every 15 minutes.
+// Table sets (5 Dec, PLAN 13): slots 12-23 = SOL tables (wrapped SOL), 24-35 = USDC tables (test-USDC on devnet).
+// Set 0 (slots 0-11) is retired: on devnet the rollup kept stale copies of the old game's escrows at those addresses,
+// so the keeper only finishes what's left there and never opens a round. A "lane" is one market in one table set.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LANES, SLOT_IDS, canExit, currencyOf, laneName, laneOf, marketOfLane, marketOfSlot, pickStake, refillRule, setOf, units,
+  DRAIN_LANES, DRAIN_SLOT_IDS, LANES, SLOT_IDS, canExit, currencyOf, laneName, laneOf, marketOfLane, marketOfSlot, pickStake,
+  refillRule, setOf, units,
 } from "./lanes.js";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_MINT = "HtpQsMBC48XspTJkHMMwrhieCmXVK7Q1sEm1oG5Rz2rk";
 
-test("24 slots in 6 lanes: set 0 = USDC tables, set 1 = SOL tables, same three markets", () => {
+test("24 live slots in 6 lanes: set 1 = SOL tables (12-23), set 2 = USDC tables (24-35); set 0 only drains", () => {
   assert.equal(SLOT_IDS.length, 24);
-  assert.deepEqual(LANES, [0, 1, 2, 3, 4, 5]);
-  assert.deepEqual([0, 3, 4, 11, 12, 16, 23].map(laneOf), [0, 0, 1, 2, 3, 4, 5]);
-  assert.deepEqual([0, 4, 8, 12, 16, 20].map(marketOfSlot), [0, 1, 2, 0, 1, 2]);
+  assert.deepEqual([SLOT_IDS[0], SLOT_IDS[23]], [12, 35]);
+  assert.deepEqual(DRAIN_SLOT_IDS, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(LANES, [3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(DRAIN_LANES, [0, 1, 2]);
+  assert.deepEqual([12, 16, 23, 24, 28, 35].map(laneOf), [3, 4, 5, 6, 7, 8]);
+  assert.deepEqual([12, 16, 20, 24, 28, 32].map(marketOfSlot), [0, 1, 2, 0, 1, 2]);
   assert.deepEqual(LANES.map(marketOfLane), [0, 1, 2, 0, 1, 2]);
-  assert.deepEqual([0, 11, 12, 23].map(setOf), [0, 0, 1, 1]);
-  assert.deepEqual(LANES.map(laneName), ["SOL/USDC", "BTC/USDC", "WIF/USDC", "SOL/SOL", "BTC/SOL", "WIF/SOL"]);
+  assert.deepEqual([0, 12, 23, 24, 35].map(setOf), [0, 1, 1, 2, 2]);
+  assert.deepEqual(LANES.map(laneName), ["SOL/SOL", "BTC/SOL", "WIF/SOL", "SOL/USDC", "BTC/USDC", "WIF/USDC"]);
+  assert.deepEqual(DRAIN_LANES.map(laneName), ["SOL/USDC", "BTC/USDC", "WIF/USDC"]);
 });
 
 test("a table's currency comes from its mint: wrapped SOL has 9 decimals, anything else is USDC-like with 6", () => {
@@ -49,16 +55,17 @@ test("refill rules per currency keep the donor above its floor", () => {
   assert.deepEqual(refillRule("SOL"), { below: 10_000_000n, amount: 20_000_000n, donorKeeps: 40_000_000n });
 });
 
-test("a bot may only take money out when none of that currency's tables hold a seat of theirs", () => {
+test("a bot may only take money out when no table in that token holds a seat of theirs (old set 0 included)", () => {
   const me = "Me111111111111111111111111111111111111111111";
   const other = "Ot111111111111111111111111111111111111111111";
+  const USDC = "HtpQsMBC48XspTJkHMMwrhieCmXVK7Q1sEm1oG5Rz2rk", SOL = "So11111111111111111111111111111111111111112";
   const slots = [
-    { slotId: 2, status: "open", players: [other] },
-    { slotId: 13, status: "settled", players: [me] }, // a SOL table still paying out
-    { slotId: 5, status: "free", players: [me] }, // last round's roster on a free slot doesn't count
+    { slotId: 2, mint: USDC, status: "open", players: [other] }, // an old set-0 USDC table still finishing
+    { slotId: 13, mint: SOL, status: "settled", players: [me] }, // a SOL table still paying out
+    { slotId: 29, mint: USDC, status: "free", players: [me] }, // last round's roster on a free slot doesn't count
   ];
-  assert.equal(canExit(me, 0, slots), true, "no live USDC seat");
-  assert.equal(canExit(me, 1, slots), false, "a SOL table still owes them a payout");
-  assert.equal(canExit(other, 0, slots), false, "open USDC seat");
-  assert.equal(canExit(other, 1, slots), true);
+  assert.equal(canExit(me, USDC, slots), true, "no live USDC seat");
+  assert.equal(canExit(me, SOL, slots), false, "a SOL table still owes them a payout");
+  assert.equal(canExit(other, USDC, slots), false, "open seat at an old USDC table counts too");
+  assert.equal(canExit(other, SOL, slots), true);
 });
