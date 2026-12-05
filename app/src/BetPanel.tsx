@@ -1,0 +1,71 @@
+import { useState } from 'react'
+import { SIDE_DOWN, SIDE_UP } from './lib/game'
+import { betFlow, type BetDraft } from './lib/betflow'
+import { money } from './lib/format'
+
+const CHIPS = [5, 10, 25, 100]
+const LockIcon = () => (
+  <svg width="10" height="11" viewBox="0 0 10 11" aria-hidden><rect x="1" y="5" width="8" height="6" rx="1" fill="currentColor" /><path d="M3 5V3.5a2 2 0 0 1 4 0V5" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>
+)
+const name = (s: number | null) => (s === SIDE_UP ? 'UP' : s === SIDE_DOWN ? 'DOWN' : '')
+
+function SidePick({ value, onPick, label }: { value: number | null; onPick: (s: number) => void; label: string }) {
+  return (
+    <div className="pick" role="radiogroup" aria-label={label}>
+      {[SIDE_UP, SIDE_DOWN].map((s) => (
+        <button key={s} role="radio" aria-checked={value === s} className={`sidebtn ${s === SIDE_UP ? 'up' : 'down'} ${value === s ? 'on' : ''}`} onClick={() => onPick(s)}>
+          {s === SIDE_UP ? '▲ UP' : '▼ DOWN'}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * Place your bluff, in order: 1 real side (hidden), 2 public call, 3 amount, 4 place.
+ * Each step opens once the one before it is done. Call-outs open after the bet is in.
+ */
+export function BetPanel({ wallet, bettingOpen, limits, onClose }: { wallet: boolean; bettingOpen: boolean; limits: { min: number; max: number }; onClose: () => void }) {
+  const [d, setD] = useState<BetDraft>({ real: null, call: null, amount: null })
+  const f = betFlow(d, { limits, wallet, bettingOpen, alreadyBet: false })
+  const step = f.step === 'read' ? 5 : f.step
+  const cls = (n: number) => `step ${step === n ? 'now' : step > n ? 'done' : 'later'}`
+  return (
+    <div className="betpanel">
+      <div className={cls(1)}>
+        <div className="step-head"><span className="n">1</span><b>Where your money really goes</b><span className="lock" title="Only you can see this"><LockIcon /> hidden</span></div>
+        <SidePick label="Real side" value={d.real} onPick={(real) => setD({ ...d, real })} />
+      </div>
+      <div className={cls(2)} aria-disabled={step < 2}>
+        <div className="step-head"><span className="n">2</span><b>What you tell the table</b><span className="lock open">public</span></div>
+        {step >= 2 && <SidePick label="Your call" value={d.call} onPick={(call) => setD({ ...d, call })} />}
+        {f.bluff != null && <p className={`verdict ${f.bluff ? 'v-bluff' : 'v-straight'}`}>{f.bluff ? `Bluffing: you'll say ${name(d.call)}, your money's on ${name(d.real)}.` : `Playing it straight: ${name(d.call)} both ways.`}</p>}
+      </div>
+      <div className={cls(3)} aria-disabled={step < 3}>
+        <div className="step-head"><span className="n">3</span><b>How much</b><span className="lock">{money(limits.min, false)} to {money(limits.max, false)}</span></div>
+        {step >= 3 && (
+          <div className="amount">
+            {CHIPS.filter((c) => c <= limits.max).map((c) => (
+              <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => setD({ ...d, amount: c })}>${c}</button>
+            ))}
+            <label className="custom"><span>$</span><input inputMode="decimal" aria-label="Amount in dollars" placeholder="other" value={d.amount != null && !CHIPS.includes(d.amount) ? String(d.amount) : ''}
+              onChange={(e) => setD({ ...d, amount: e.target.value === '' ? null : Number(e.target.value) })} /></label>
+          </div>
+        )}
+      </div>
+      <div className={cls(4)} aria-disabled={step < 4}>
+        <div className="step-head"><span className="n">4</span><b>Place it</b></div>
+        {step >= 3 && f.reason && <p className="why">{f.reason}</p>}
+        {step === 4 && !f.reason && <p className="summary">{money(d.amount ?? 0, false)} on {name(d.real)}, hidden. The table sees {name(d.call)}.</p>}
+        <div className="row">
+          <button className="place" disabled={!f.canPlace}>Place your bluff</button>
+          <button className="cancel" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+      <div className="step later next">
+        <div className="step-head"><span className="n">5</span><b>Read the table</b></div>
+        <p className="why">Once your bet is in, LIAR and HONEST open up on everyone else's row. You get 3.</p>
+      </div>
+    </div>
+  )
+}

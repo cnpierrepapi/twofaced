@@ -1,0 +1,138 @@
+// TWO FACED web server (Railway `web`): serves the built app and one shared live feed.
+//   GET /api/live   server-sent events: the whole public game state once a second (one reader for every viewer)
+//   GET /api/state  the same state as plain JSON
+//   POST /api/handle  claim a handle: { wallet, handle, issued, signature } (signed message, see handles.ts)
+// Reads only public accounts on the rollup, without logging in (slots, prices, and pools after their reveal).
+import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+import { Connection, PublicKey } from '@solana/web3.js'
+import {
+  ENDPOINTS, MARKETS, SLOT_IDS, decodeFeed, decodeProfile, decodeReveal, decodeRound, poolPda, profilePda, slotPda,
+  type LiveState, type Network, type RevealView, type RoundView,
+} from '../src/lib/game.ts'
+import type { ProfileView } from '../src/lib/record.ts'
+import { HandleStore } from './handles.ts'
+
+const NETWORK = (process.env.NETWORK || 'devnet') as Network
+const PORT = Number(process.env.PORT || 8080)
+const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
+const DIST = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'dist')
+const tee = new Connection(ENDPOINTS[NETWORK].tee, 'confirmed')
+fs.mkdirSync(DATA_DIR, { recursive: true })
+const REVEALS_FILE = path.join(DATA_DIR, 'reveals.jsonl')
+const handles = new HandleStore(path.join(DATA_DIR, 'handles.json'))
+
+// ------------------------------------------------------------------ the live state
+
+let state: LiveState = { network: NETWORK, now: 0, rounds: [], prices: {}, reveals: [], profiles: {}, handles: {} }
+const revealed = new Set<string>()
+let reveals: RevealView[] = []
+// history survives restarts
+if (fs.existsSync(REVEALS_FILE)) {
+  for (const line of fs.readFileSync(REVEALS_FILE, 'utf8').split('\n')) {
+    try { const r = JSON.parse(line) as RevealView; reveals.push(r); revealed.add(`${r.slotId}:${r.round}`) } catch { /* torn line */ }
+  }
+  reveals = reveals.slice(-300)
+}
+
+async function captureReveal(r: RoundView) {
+  const key = `${r.slotId}:${r.round}`
+  if (revealed.has(key) || r.round === 0 || r.result === 0) return
+  const info = await tee.getAccountInfo(poolPda(r.slotId), 'confirmed')
+  if (!info || !info.data.length) return // still private, or already re-hidden by the next round
+  const v = decodeReveal(r, info.data, Math.floor(Date.now() / 1000))
+  revealed.add(key)
+  reveals.push(v)
+  if (reveals.length > 300) reveals = reveals.slice(-300)
+  fs.appendFileSync(REVEALS_FILE, JSON.stringify(v) + '\n')
+}
+
+// track records of everyone at an open or running table, refreshed every 30 s (100 accounts per read)
+let profiles: Record<string, ProfileView> = {}
+let profilesAt = 0
+async function refreshProfiles(rounds: RoundView[]) {
+  const wallets = [...new Set(rounds.filter((r) => r.status === 'open' || r.status === 'locked').flatMap((r) => r.players.map((p) => p.wallet)))]
+  const fresh = wallets.some((w) => !profiles[w])
+  if (!fresh && Date.now() - profilesAt < 30_000) return
+  profilesAt = Date.now()
+  const next: Record<string, ProfileView> = {}
+  for (let i = 0; i < wallets.length; i += 100) {
+    const chunk = wallets.slice(i, i + 100)
+    const infos = await tee.getMultipleAccountsInfo(chunk.map((w) => profilePda(new PublicKey(w))), 'confirmed')
+    infos.forEach((info, k) => {
+      if (!info?.data.length) return
+      try { const { player: _p, ...v } = decodeProfile(info.data); next[chunk[k]] = v } catch { /* not a profile */ }
+    })
+  }
+  profiles = next
+}
+
+let failures = 0
+async function tick() {
+  try {
+    const addrs = [...SLOT_IDS.map(slotPda), ...MARKETS.map((m) => m.feed)]
+    const infos = await tee.getMultipleAccountsInfo(addrs, 'confirmed')
+    const rounds: RoundView[] = []
+    SLOT_IDS.forEach((s, i) => { const info = infos[i]; if (info?.data.length) rounds.push(decodeRound(s, info.data)) })
+    const prices: LiveState['prices'] = {}
+    MARKETS.forEach((m, k) => { const info = infos[SLOT_IDS.length + k]; prices[m.id] = decodeFeed(m.feed, info?.owner, info?.data) })
+    for (const r of rounds) if (r.status === 'settled' || (r.status === 'free' && r.result !== 0)) await captureReveal(r).catch(() => {})
+    await refreshProfiles(rounds).catch(() => {})
+    const perMarket = MARKETS.map((m) => reveals.filter((x) => x.market === m.id).slice(-6)).flat()
+    state = { network: NETWORK, now: Math.floor(Date.now() / 1000), rounds, prices, reveals: perMarket.sort((a, b) => b.settledAt - a.settledAt), profiles, handles: handles.all() }
+    failures = 0
+    broadcast()
+  } catch (e: any) {
+    if (++failures % 10 === 1) console.error(`read failed (${failures}): ${`${e?.message ?? e}`.slice(0, 160)}`)
+  }
+}
+setInterval(() => void tick(), 1000)
+void tick()
+
+// ------------------------------------------------------------------ HTTP
+
+const clients = new Set<http.ServerResponse>()
+function broadcast() {
+  const msg = `data: ${JSON.stringify(state)}\n\n`
+  for (const c of clients) c.write(msg)
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp',
+}
+
+http.createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://x')
+  if (url.pathname === '/api/live') {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'access-control-allow-origin': '*' })
+    res.write(`data: ${JSON.stringify(state)}\n\n`)
+    clients.add(res)
+    req.on('close', () => clients.delete(res))
+    return
+  }
+  if (url.pathname === '/api/state') {
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
+    return res.end(JSON.stringify(state))
+  }
+  if (url.pathname === '/api/handle' && req.method === 'POST') {
+    let body = ''
+    req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy() })
+    req.on('end', () => {
+      let result
+      try { result = handles.claim(JSON.parse(body), Math.floor(Date.now() / 1000)) } catch { result = { ok: false, error: 'Something was missing. Try again.' } }
+      if (result.ok) { state = { ...state, handles: handles.all() }; broadcast() }
+      res.writeHead(result.ok ? 200 : 400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(result))
+    })
+    return
+  }
+  if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok') }
+  // the built app, with every unknown path falling back to index.html
+  const file = path.join(DIST, path.normalize(url.pathname).replace(/^([/\\])+/, ''))
+  const target = file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(DIST, 'index.html')
+  if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
+  res.writeHead(200, { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': target.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable' })
+  fs.createReadStream(target).pipe(res)
+}).listen(PORT, '0.0.0.0', () => console.log(`web on :${PORT} (${NETWORK})`))
