@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { MARKETS, RESULT, SIDE_DOWN, SIDE_UP, type LiveState, type RevealView, type RoundView } from './lib/game'
-import { clock, money, price } from './lib/format'
+import { clock, price } from './lib/format'
+import { DECIMALS, amount, type Currency } from './lib/currency'
 import { rowActions, MAX_CALLS } from './lib/challenge'
 import { recordOf } from './lib/record'
 import { tableLabels } from './lib/names'
@@ -28,7 +29,7 @@ function Expander({ title, summary, children, defaultOpen = false, className = '
 }
 
 /** The bar everyone sees: calls weighted by the real money behind them (published 2+ bets at a time). */
-function Bar({ up, down }: { up: number; down: number }) {
+function Bar({ up, down, cur }: { up: number; down: number; cur: Currency }) {
   const total = up + down
   const pct = pctUp(up, down)
   return (
@@ -36,7 +37,7 @@ function Bar({ up, down }: { up: number; down: number }) {
       <div className="bar-up" style={{ width: `${pct}%` }} />
       <div className="bar-down" style={{ width: `${100 - pct}%` }} />
       {total === 0 && <span className="bar-empty">the money shows after 2 bets</span>}
-      {total > 0 && <><span className="bar-l mono">▲ {money(up, false)}</span><span className="bar-r mono">{money(down, false)} ▼</span></>}
+      {total > 0 && <><span className="bar-l mono">▲ {amount(up, cur, { short: true })}</span><span className="bar-r mono">{amount(down, cur, { short: true })} ▼</span></>}
     </div>
   )
 }
@@ -97,7 +98,8 @@ function Betting({ r, state, me, now }: { r: RoundView; state: LiveState; me: st
   const left = r.lockTs - now
   const iBet = !!me && r.players.some((p) => p.wallet === me)
   const calledOut = r.players.reduce((a, p) => a + p.challenges.length, 0)
-  const limits = { min: 1, max: state.network === 'mainnet' ? 10 : 100 }
+  // his call 5 Dec: the lowest possible bet (1 base unit) and no maximum, at every table
+  const limits = { min: 10 ** -DECIMALS[r.currency], max: Infinity }
   return (
     <section className="card betting">
       <header>
@@ -109,9 +111,9 @@ function Betting({ r, state, me, now }: { r: RoundView; state: LiveState; me: st
         <div className="calls-up"><b className="mono">{upCalls}</b> say ▲ UP</div>
         <div className="calls-down"><b className="mono">{r.players.length - upCalls}</b> say DOWN ▼</div>
       </div>
-      <Bar up={r.visibleUp} down={r.visibleDown} />
+      <Bar up={r.visibleUp} down={r.visibleDown} cur={r.currency} />
       {iBet ? <p className="in">Your bet is in. Now read the table.</p>
-        : betting ? <BetPanel wallet={!!me} bettingOpen={left > 0} limits={limits} onClose={() => setBetting(false)} />
+        : betting ? <BetPanel wallet={!!me} bettingOpen={left > 0} limits={limits} currency={r.currency} onClose={() => setBetting(false)} />
         : <button className="bluff" onClick={() => setBetting(true)}>Place your bluff</button>}
       {r.players.length > 0
         ? <Expander className="table-exp" defaultOpen={iBet} title={`Table · ${r.players.length} ${r.players.length === 1 ? 'player' : 'players'}`} summary={<><span className="mini liar">LIAR</span><span className="mini honest">HONEST</span> {calledOut} call-outs</>}>
@@ -149,6 +151,7 @@ function voidWhy(v: RevealView) {
 /** The last reveal: a one-line headline, the detail behind a click. */
 function Reveal({ v, state }: { v: RevealView; state: LiveState }) {
   const why = voidWhy(v)
+  const cur: Currency = v.currency ?? 'USDC'
   const visUp = pctUp(v.visibleUp, v.visibleDown)
   const realUp = pctUp(v.realUp, v.realDown)
   const bluffers = v.players.filter((p) => p.call !== p.realSide)
@@ -178,18 +181,18 @@ function Reveal({ v, state }: { v: RevealView; state: LiveState }) {
       )}
       {top.length > 0 && (
         <ul className="earners">
-          {top.map(({ p, i }) => <li key={p.wallet}><Link to={{ page: 'player', wallet: p.wallet }}>{labels[i]}</Link><span className="mono up">+{money(p.profit)}</span></li>)}
+          {top.map(({ p, i }) => <li key={p.wallet}><Link to={{ page: 'player', wallet: p.wallet }}>{labels[i]}</Link><span className="mono up">{amount(p.profit, cur, { signed: true })}</span></li>)}
         </ul>
       )}
-      <p className="dim small mono">pot {money(v.realUp + v.realDown, false)} · fee {money(v.fee)} · <Link to={{ page: 'round', slot: v.slotId, round: v.round }}>every seat, every call-out</Link></p>
+      <p className="dim small mono">pot {amount(v.realUp + v.realDown, cur, { short: true })} · fee {amount(v.fee, cur)} · <Link to={{ page: 'round', slot: v.slotId, round: v.round }}>every seat, every call-out</Link></p>
     </Expander>
   )
 }
 
 /** The latest reveal across all markets, full width: one line, open for the faces. */
-export function RevealBand({ state }: { state: LiveState }) {
+export function RevealBand({ state, cur }: { state: LiveState; cur: Currency }) {
   const gapOf = (x: RevealView) => Math.abs(pctUp(x.visibleUp, x.visibleDown) - pctUp(x.realUp, x.realDown))
-  const latest = MARKETS.map((mk) => state.reveals.find((x) => x.market === mk.id && x.result !== RESULT.VOID && x.players.length > 1)).filter(Boolean) as RevealView[]
+  const latest = MARKETS.map((mk) => state.reveals.find((x) => x.market === mk.id && (x.currency ?? 'USDC') === cur && x.result !== RESULT.VOID && x.players.length > 1)).filter(Boolean) as RevealView[]
   const v = latest.sort((a, b) => gapOf(b) - gapOf(a))[0]
   if (!v) return null
   const m = MARKETS[v.market]
@@ -212,12 +215,12 @@ export function RevealBand({ state }: { state: LiveState }) {
   )
 }
 
-export function Market({ m, state, now, me }: { m: M; state: LiveState; now: number; me: string | null }) {
+export function Market({ m, state, now, me, cur }: { m: M; state: LiveState; now: number; me: string | null; cur: Currency }) {
   const p = state.prices[m.id]
-  const mine = state.rounds.filter((r) => r.market === m.id)
+  const mine = state.rounds.filter((r) => r.market === m.id && r.currency === cur)
   const open = mine.filter((r) => r.status === 'open' && now < r.lockTs).sort((a, b) => a.lockTs - b.lockTs)
   const running = mine.filter((r) => r.status === 'locked' || r.status === 'settled' || (r.status === 'open' && now >= r.lockTs)).sort((a, b) => a.closeTs - b.closeTs)
-  const last = state.reveals.find((v) => v.market === m.id)
+  const last = state.reveals.find((v) => v.market === m.id && (v.currency ?? 'USDC') === cur)
   return (
     <div className={`market m${m.id}`}>
       <div className="market-head">

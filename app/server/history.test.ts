@@ -85,3 +85,34 @@ test('a player history lists their rounds newest first, with their seat', () => 
   assert.ok(h.every((x) => x.wallet === wallet))
   s.close()
 })
+
+test('a history file from before 5 Dec (no currency column) is upgraded in place: old rounds read as USDC', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const file = path.join(tmp(), 'old.db')
+  const old = new DatabaseSync(file)
+  old.exec(`CREATE TABLE rounds (key TEXT PRIMARY KEY, slot_id INTEGER, market INTEGER, round INTEGER, result INTEGER, settled_at INTEGER,
+    lock_price REAL, close_price REAL, visible_up REAL, visible_down REAL, real_up REAL, real_down REAL, fee REAL, players INTEGER, reveal TEXT NOT NULL);
+    CREATE TABLE bets (key TEXT, seat INTEGER, settled_at INTEGER, market INTEGER, result INTEGER, wallet TEXT, call INTEGER, real_side INTEGER, amount REAL, payout REAL, PRIMARY KEY (key, seat));
+    CREATE TABLE challenges (key TEXT, reader_seat INTEGER, idx INTEGER, settled_at INTEGER, market INTEGER, target_seat INTEGER, reader TEXT, target TEXT, says_lie INTEGER, right INTEGER, moved REAL, PRIMARY KEY (key, reader_seat, idx));`)
+  const r = reveals[0]
+  const d = rowsOf(r)
+  const x = d.rounds[0]
+  old.prepare('INSERT INTO rounds VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(x.key, x.slotId, x.market, x.round, x.result, x.settledAt, x.lockPrice, x.closePrice, x.visibleUp, x.visibleDown, x.realUp, x.realDown, x.fee, x.players, JSON.stringify(r))
+  for (const b of d.bets) old.prepare('INSERT INTO bets VALUES (?,?,?,?,?,?,?,?,?,?)').run(b.key, b.seat, b.settledAt, b.market, b.result, b.wallet, b.call, b.realSide, b.amount, b.payout)
+  old.close()
+  const s = new HistoryStore(file)
+  const ds = s.dataset()
+  assert.equal(ds.rounds.length, 1)
+  assert.ok(ds.rounds.every((q) => q.currency === 'USDC') && ds.bets.every((b) => b.currency === 'USDC'))
+  // and a SOL round goes in next to it
+  assert.equal(s.ingest({ ...reveals[1], slotId: 12, currency: 'SOL' } as RevealView), true)
+  const fresh = new HistoryStore(file).dataset()
+  assert.deepEqual([...new Set(fresh.rounds.map((q) => q.currency))].sort(), ['SOL', 'USDC'])
+})
+
+test('keeper events carry the table currency (keeper-3); older events are USDC', () => {
+  const base = { ts: 1, type: 'round_result', market: 0, slotId: 12, round: 3, result: 'up', fee: 0.0003, lockPrice: 1, closePrice: 2,
+    detail: { visibleUp: 0.01, visibleDown: 0, realUp: 0.01, realDown: 0, seats: [] } }
+  assert.equal(fromKeeperEvent({ ...base, currency: 'SOL' })!.currency, 'SOL')
+  assert.equal(fromKeeperEvent(base)!.currency, 'USDC')
+})

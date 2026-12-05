@@ -18,7 +18,8 @@ const get = (p: string) => new Promise<{ status: number; type: string; body: str
 test('the server builds its history from reveals.jsonl on boot and serves stats and exports', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-stats-'))
   const fixture = fs.readFileSync(new URL('./fixtures-reveals.jsonl', import.meta.url), 'utf8')
-  fs.writeFileSync(path.join(dataDir, 'reveals.jsonl'), fixture)
+  // per network + season since the 5 Dec reset (index.ts HISTORY_FILES)
+  fs.writeFileSync(path.join(dataDir, 'reveals.devnet-s2.jsonl'), fixture)
   const rounds = fixture.split('\n').filter(Boolean).length
   const child = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, NETWORK: 'devnet', TELEGRAM_BOT_TOKEN: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
   let log = ''
@@ -27,7 +28,7 @@ test('the server builds its history from reveals.jsonl on boot and serves stats 
   try {
     for (let i = 0; i < 50 && !/web on :/.test(log); i++) await new Promise((r) => setTimeout(r, 200))
     assert.match(log, new RegExp(`history: ${rounds} rounds`))
-    const board = await get('/api/stats/leaderboard?window=all')
+    const board = await get('/api/stats/leaderboard?window=all&currency=USDC')
     assert.equal(board.status, 200)
     assert.ok(JSON.parse(board.body).bettors.length > 0)
     const exp = await get('/api/export/rounds.csv')

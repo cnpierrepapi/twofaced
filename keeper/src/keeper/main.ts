@@ -1,5 +1,6 @@
 // TWO FACED keeper + watcher.
-//   - one keeper loop per market (every ~2 s): read the chain, decide (decide.ts), send, log every step
+//   - one chain read per second (all 24 tables + 3 feeds), shared by six lane loops (market x table set, lanes.ts)
+//   - one keeper loop per lane (every ~2 s): decide (decide.ts) on a fresh read, send, log every step
 //   - one watcher loop (every 60 s): reads the chain on its own and logs anomalies (watch.ts)
 //   - HTTP: GET /health (live) and GET /report?hours=N (summary of the event log), behind REPORT_TOKEN
 //   - optional test traffic on devnet (TRAFFIC=on)
@@ -7,16 +8,18 @@
 //   - Telegram alerts on real trouble (alerts.ts), and a watch on the web app's health
 //
 // Env: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (alerts; off without both), WEB_HEALTH_URL, NETWORK (devnet|mainnet), KEEPER_KEY (JSON byte array; else the local secrets file), DATA_DIR, PORT,
-// REPORT_TOKEN, TRAFFIC=on + TRAFFIC_KEYS (JSON array of byte arrays; else local files), USDC_MINT (else devnet.json).
+// REPORT_TOKEN, TRAFFIC=on + TRAFFIC_KEYS (JSON array of byte arrays; else local files). Each table's stake token
+// (wrapped SOL or USDC) is read from the table itself.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { permissionPdaFromAccount } from "@magicblock-labs/ephemeral-rollups-sdk";
 import {
-  MARKETS, NETWORK, PROGRAM_ID, TxError, ata, base, betPda, computeLimit, configPda, er, i64, ix, keyFromEnvOr,
-  loadKey, poolPda, poolPermission, profilePda, readConfig, send, sleep, slotPda, u8,
+  LANES, MARKETS, NETWORK, PROGRAM_ID, TxError, ata, base, betPda, computeLimit, configPda, currencyOf, er, i64, ix,
+  keyFromEnvOr, laneName, loadKey, poolPda, poolPermission, profilePda, readConfig, send, sleep, slotPda, u8, units,
 } from "../chain.js";
+import { marketOfLane } from "./lanes.js";
 import { Action, Memory, PriceView, classifyError, decideMarket, noteDone, timingFor } from "./decide.js";
 import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, onEmit, readEvents, rpcKind } from "./events.js";
 import { alertFor, notifierFromEnv, watchSite } from "./alerts.js";
@@ -26,8 +29,9 @@ import { startTraffic } from "./traffic.js";
 import { guard, safeUrl } from "./httpsafe.js";
 import { tokenOk } from "./token.js";
 
-const VERSION = "keeper-2";
+const VERSION = "keeper-3";
 const TICK_MS = 2000;
+const SNAPSHOT_MS = 1000;
 const WATCH_MS = 60_000;
 const KEEPER_CU = 400_000; // rollup transactions are free; settle of a full round needs ~185k
 const MAX_ATTEMPTS = 8;
@@ -37,7 +41,9 @@ const TIMING = timingFor(process.env.ROUND_MODE, NETWORK);
 const SECRETS = `C:/Users/user/secrets/twofaced/${NETWORK}`;
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const keeper = keyFromEnvOr("KEEPER_KEY", path.join(SECRETS, "keeper.json"));
-const mint = new PublicKey(process.env.USDC_MINT || JSON.parse(fs.readFileSync(path.join(HERE, "..", "..", `${NETWORK}.json`), "utf8")).usdcMint);
+void HERE;
+/** What alerts and the log call a table: "SOL/USDC slot 2" style names come from the lane. */
+const tableOf = (s: { lane: number; mint: PublicKey }) => ({ lane: s.lane, table: laneName(s.lane), currency: currencyOf(s.mint).code });
 
 // ------------------------------------------------------------------ alerts
 
@@ -54,6 +60,8 @@ async function die(message: string): Promise<never> {
 
 const mem = new Memory();
 let latest: Snapshot | null = null;
+let latestAt = 0;
+const actedAt: Record<number, number> = {};
 const lastTick: Record<number, number> = {};
 const lastAction: Record<number, any> = {};
 let treasury: PublicKey;
@@ -112,10 +120,10 @@ function buildIx(a: Action, s: FullSlot) {
       const bet = betPda(s.slotId, player);
       return ix("pay_out", u8(a.index), {
         crank: keeper.publicKey, config: configPda, slot, pool, player, bet, bet_permission: permissionPdaFromAccount(bet),
-        player_usdc: ata(player, mint), slot_usdc: ata(slot, mint), profile: profilePda(player),
+        player_tokens: ata(player, s.mint), slot_tokens: ata(slot, s.mint), profile: profilePda(player),
       });
     }
-    case "close": return ix("close_round", Buffer.alloc(0), { ...base_, slot_usdc: ata(slot, mint), treasury_usdc: ata(treasury, mint) });
+    case "close": return ix("close_round", Buffer.alloc(0), { ...base_, slot_tokens: ata(slot, s.mint), treasury_tokens: ata(treasury, s.mint) });
     default: throw new Error(`not a chain action: ${a.kind}`);
   }
 }
@@ -128,7 +136,7 @@ function lateBy(a: Action, s: FullSlot, at: number): number | undefined {
 }
 
 async function execute(a: Action, s: FullSlot) {
-  const label = `${a.kind} ${MARKETS[s.market].name} slot ${s.slotId}${a.kind === "pay" ? ` #${a.index}` : ""}`;
+  const label = `${a.kind} ${laneName(s.lane)} slot ${s.slotId}${a.kind === "pay" ? ` #${a.index}` : ""}`;
   let attempts = 0;
   let outcome: string = "fail";
   let sig: string | undefined;
@@ -159,12 +167,12 @@ async function execute(a: Action, s: FullSlot) {
   }
   const at = nowSec();
   const ev = emit("action", {
-    kind: a.kind, market: s.market, slotId: s.slotId, round: a.kind === "open" ? s.roundNumber + 1 : s.roundNumber,
+    kind: a.kind, market: s.market, ...tableOf(s), slotId: s.slotId, round: a.kind === "open" ? s.roundNumber + 1 : s.roundNumber,
     index: a.kind === "pay" ? a.index : undefined, outcome, attempts, sig, lateBy: lateBy(a, s, at),
     error: outcome === "done" ? undefined : error,
   });
-  lastAction[s.market] = ev;
-  if (outcome === "fail") emitOnce(`fail:${s.slotId}:${s.roundNumber}:${a.kind}`, "anomaly", { code: "action_failed", market: s.market, slotId: s.slotId, round: s.roundNumber, detail: `${a.kind}: ${error}` });
+  lastAction[s.lane] = ev;
+  if (outcome === "fail") emitOnce(`fail:${s.slotId}:${s.roundNumber}:${a.kind}`, "anomaly", { code: "action_failed", market: s.market, ...tableOf(s), slotId: s.slotId, round: s.roundNumber, detail: `${a.kind}: ${error}` });
   if (outcome !== "done") return;
 
   if (a.kind === "open" || a.kind === "close") noteDone(a, [s], mem);
@@ -195,8 +203,8 @@ async function payBatch(s: FullSlot, indices: number[]) {
       onRetry: (m) => emit("rpc_error", { where: "send", kind: rpcKind(m), action: "pay", message: m.slice(0, 160) }),
     });
     for (const index of indices) {
-      const ev = emit("action", { kind: "pay", market: s.market, slotId: s.slotId, round: s.roundNumber, index, outcome: "done", attempts: 1, sig, batch: indices.length });
-      lastAction[s.market] = ev;
+      const ev = emit("action", { kind: "pay", market: s.market, ...tableOf(s), slotId: s.slotId, round: s.roundNumber, index, outcome: "done", attempts: 1, sig, batch: indices.length });
+      lastAction[s.lane] = ev;
     }
   } catch (e: any) {
     emit("pay_batch_fallback", { slotId: s.slotId, round: s.roundNumber, indices, error: `${e?.message ?? e}`.slice(0, 160) });
@@ -217,17 +225,18 @@ async function recordReveal(s: FullSlot) {
           if (roster[k].call !== realSide[k]) bluffs++;
           challenges += roster[k].challenge_count;
         }
-        const usd = (x: bigint) => Number(x) / 1e6;
+        const cur = currencyOf(s.mint);
+        const usd = (x: bigint) => units(x, cur.decimals); // whole units of the table's currency (name kept for the report)
         emit("round_result", {
-          market: s.market, slotId: s.slotId, round: r.slot.roundNumber,
+          market: s.market, ...tableOf(s), decimals: cur.decimals, slotId: s.slotId, round: r.slot.roundNumber,
           result: r.reveal.result === 1 ? "up" : r.reveal.result === 2 ? "down" : "void", voidReason: reason ?? undefined,
           players: r.slot.playerCount, bluffs, challenges,
           pot: usd(r.reveal.realUp + r.reveal.realDown), fee: usd(r.reveal.fee), dust: usd(r.reveal.dust),
           lockPrice: r.reveal.lockPrice, closePrice: r.reveal.closePrice,
           moneyOk: moneyOk(r.reveal),
-          detail: seatDetail(r.slot.raw, r.pool, r.slot.playerCount),
+          detail: seatDetail(r.slot.raw, r.pool, r.slot.playerCount, cur.decimals),
         });
-        if (!moneyOk(r.reveal)) emitOnce(`money:${s.slotId}:${r.slot.roundNumber}`, "anomaly", { code: "money_mismatch", market: s.market, slotId: s.slotId, round: r.slot.roundNumber, detail: "payouts + fee + dust != pot" });
+        if (!moneyOk(r.reveal)) emitOnce(`money:${s.slotId}:${r.slot.roundNumber}`, "anomaly", { code: "money_mismatch", market: s.market, ...tableOf(s), slotId: s.slotId, round: r.slot.roundNumber, detail: "payouts + fee + dust != pot" });
         return;
       }
     } catch (e: any) {
@@ -235,21 +244,39 @@ async function recordReveal(s: FullSlot) {
     }
     await sleep(1000);
   }
-  emitOnce(`reveal:${s.slotId}:${s.roundNumber}`, "anomaly", { code: "reveal_unreadable", market: s.market, slotId: s.slotId, round: s.roundNumber, detail: "settled, but the public pool could not be read" });
+  emitOnce(`reveal:${s.slotId}:${s.roundNumber}`, "anomaly", { code: "reveal_unreadable", market: s.market, ...tableOf(s), slotId: s.slotId, round: s.roundNumber, detail: "settled, but the public pool could not be read" });
 }
 
 // ------------------------------------------------------------------ loops
 
 const PRIORITY: Record<string, number> = { lock: 0, settle: 1, open: 2, publish: 3, pay: 4, close: 5, wait: 6, no_free_slot: 7 };
 
-async function marketLoop(market: number) {
+/** One read of the whole game per second, shared by every lane loop (and the bots and /health). */
+async function snapshotLoop() {
+  for (;;) {
+    const t0 = Date.now();
+    try {
+      latest = await readSnapshot(await keeperConn());
+      latestAt = Date.now();
+    } catch (e: any) {
+      const m = `${e?.message ?? e}`;
+      emit("rpc_error", { where: "read", kind: rpcKind(m), message: m.slice(0, 160) });
+      if (rpcKind(m) === "auth") await keeperConn(true).catch(() => {});
+    }
+    await sleep(Math.max(200, SNAPSHOT_MS - (Date.now() - t0)));
+  }
+}
+
+async function laneLoop(lane: number) {
+  const market = marketOfLane(lane);
   for (;;) {
     const tickStart = Date.now();
-    try {
-      const snap = await readSnapshot(await keeperConn());
-      latest = snap;
+    const snap = latest;
+    // decide only on a read taken after this lane's last step landed (no double sends on an old view)
+    if (snap && latestAt > (actedAt[lane] ?? 0)) try {
       const now = nowSec();
-      const actions = decideMarket(market, snap.slots, now, snap.prices[market], mem, TIMING).sort((x, y) => PRIORITY[x.kind] - PRIORITY[y.kind]);
+      const actions = decideMarket(lane, snap.slots, now, snap.prices[market], mem, TIMING).sort((x, y) => PRIORITY[x.kind] - PRIORITY[y.kind]);
+      if (actions.some((a) => a.kind !== "wait" && a.kind !== "no_free_slot")) actedAt[lane] = Number.MAX_SAFE_INTEGER;
       // pay-outs go 3 per transaction (a full 32-player round: ~10 s instead of ~30 s)
       const paysBySlot = new Map<number, number[]>();
       for (const a of actions) if (a.kind === "pay") paysBySlot.set(a.slotId, [...(paysBySlot.get(a.slotId) ?? []), a.index]);
@@ -264,11 +291,11 @@ async function marketLoop(market: number) {
         }
         if (a.kind === "wait") {
           const s = snap.slots.find((x) => x.slotId === a.slotId)!;
-          emitOnce(`wait:${a.slotId}:${s.roundNumber}:${a.reason}`, "wait", { market, slotId: a.slotId, round: s.roundNumber, reason: a.reason, priceAge: snap.prices[market] ? now - snap.prices[market]!.publishTs : null });
+          emitOnce(`wait:${a.slotId}:${s.roundNumber}:${a.reason}`, "wait", { market, ...tableOf(s), slotId: a.slotId, round: s.roundNumber, reason: a.reason, priceAge: snap.prices[market] ? now - snap.prices[market]!.publishTs : null });
           continue;
         }
         if (a.kind === "no_free_slot") {
-          emitOnce(`nofree:${market}:${a.lockTs}`, "anomaly", { code: "no_free_slot", market, detail: `no free slot for the round locking at ${new Date(a.lockTs * 1000).toISOString()}` });
+          emitOnce(`nofree:${lane}:${a.lockTs}`, "anomaly", { code: "no_free_slot", market, lane, table: laneName(lane), detail: `no free slot for the round locking at ${new Date(a.lockTs * 1000).toISOString()}` });
           continue;
         }
         const s = snap.slots.find((x) => x.slotId === a.slotId)!;
@@ -276,10 +303,11 @@ async function marketLoop(market: number) {
       }
     } catch (e: any) {
       const m = `${e?.message ?? e}`;
-      emit("rpc_error", { where: "read", market, kind: rpcKind(m), message: m.slice(0, 160) });
-      if (rpcKind(m) === "auth") await keeperConn(true).catch(() => {});
+      emit("rpc_error", { where: "lane", lane, kind: rpcKind(m), message: m.slice(0, 160) });
+    } finally {
+      if (actedAt[lane] === Number.MAX_SAFE_INTEGER) actedAt[lane] = Date.now();
+      lastTick[lane] = nowSec();
     }
-    lastTick[market] = nowSec();
     await sleep(Math.max(200, TICK_MS - (Date.now() - tickStart)));
   }
 }
@@ -300,23 +328,23 @@ async function watchLoop() {
       const feedAge: Record<number, number | null> = {};
       for (const m of MARKETS) feedAge[m.id] = snap.prices[m.id] ? now - snap.prices[m.id]!.publishTs : null;
       const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), feedAge, keeperLamports, timing: TIMING });
-      for (const m of MARKETS) {
-        if (now - (lastTick[m.id] ?? startedAt) > 30) anomalies.push({ code: "keeper_loop_stalled", market: m.id, detail: `no keeper tick for ${now - (lastTick[m.id] ?? startedAt)}s` });
+      for (const l of LANES) {
+        if (now - (lastTick[l] ?? startedAt) > 30) anomalies.push({ code: "keeper_loop_stalled", market: marketOfLane(l), lane: l, detail: `no keeper tick for ${now - (lastTick[l] ?? startedAt)}s` });
       }
       const bucket = Math.floor(now / 300);
       for (const an of anomalies) {
-        const key = `${an.code}:${an.slotId ?? "m" + an.market}:${an.round ?? ""}:${an.code === "stale_feed" || an.code === "no_round" || an.code === "keeper_loop_stalled" ? bucket : ""}`;
-        emitOnce(key, "anomaly", { ...an });
+        const key = `${an.code}:${an.slotId ?? (an.lane !== undefined ? "l" + an.lane : "m" + an.market)}:${an.round ?? ""}:${an.code === "stale_feed" || an.code === "no_round" || an.code === "keeper_loop_stalled" ? bucket : ""}`;
+        emitOnce(key, "anomaly", { ...an, ...(an.lane !== undefined ? { table: laneName(an.lane) } : {}) });
       }
       if (Math.abs(clockOffsetSeconds()) > 30) anomalies.push({ code: "clock_off", detail: `this machine's clock is ${clockOffsetSeconds().toFixed(1)}s off the chain's` });
       if (now - lastHealthEvent >= 300) {
         lastHealthEvent = now;
         emit("health", {
           clockOffsetSeconds: Number(clockOffsetSeconds().toFixed(2)),
-          markets: MARKETS.map((m) => ({
-            market: m.name,
-            slots: snap.slots.filter((s) => s.market === m.id).map((s) => `${s.status}${s.status !== "free" ? `#${s.roundNumber}/${s.playerCount}p` : ""}`),
-            feedAge: feedAge[m.id],
+          lanes: LANES.map((l) => ({
+            lane: laneName(l),
+            slots: snap.slots.filter((s) => s.lane === l).map((s) => `${s.status}${s.status !== "free" ? `#${s.roundNumber}/${s.playerCount}p` : ""}`),
+            feedAge: feedAge[marketOfLane(l)],
           })),
           keeperLamports,
         });
@@ -347,13 +375,17 @@ function serve() {
     if (url.pathname === "/health") {
       return send_(200, {
         now: new Date(now * 1000).toISOString(), clockOffsetSeconds: clockOffsetSeconds(), version: VERSION, network: NETWORK, roundMode: TIMING.name, program: PROGRAM_ID.toBase58(), uptimeSeconds: now - startedAt,
-        markets: MARKETS.map((m) => ({
-          market: m.name,
-          secondsSinceTick: lastTick[m.id] ? now - lastTick[m.id] : null,
-          price: latest?.prices[m.id] ? { raw: latest.prices[m.id]!.price.toString(), ageSeconds: now - latest.prices[m.id]!.publishTs } : null,
-          slots: latest?.slots.filter((s) => s.market === m.id).map((s) => ({ slot: s.slotId, status: s.status, round: s.roundNumber, players: s.playerCount, lock: s.lockTs, close: s.closeTs })),
-          lastAction: lastAction[m.id] ?? null,
-        })),
+        snapshotAgeMs: latestAt ? Date.now() - latestAt : null,
+        lanes: LANES.map((l) => {
+          const m = marketOfLane(l);
+          return {
+            lane: laneName(l),
+            secondsSinceTick: lastTick[l] ? now - lastTick[l] : null,
+            price: latest?.prices[m] ? { raw: latest.prices[m]!.price.toString(), ageSeconds: now - latest.prices[m]!.publishTs } : null,
+            slots: latest?.slots.filter((s) => s.lane === l).map((s) => ({ slot: s.slotId, status: s.status, round: s.roundNumber, players: s.playerCount, lock: s.lockTs, close: s.closeTs, currency: currencyOf(s.mint).code })),
+            lastAction: lastAction[l] ?? null,
+          };
+        }),
         keeperLamports,
         recentAnomalies: recentAnomalies.slice(0, 10),
         lastHour: summarize(readEvents(now - 3600), now - 3600, now + 1).verdict,
@@ -402,14 +434,13 @@ async function main() {
       const cfg = await readConfig(base);
       if (!cfg) throw new Error("config not found on chain");
       if (!cfg.keeper.equals(keeper.publicKey)) throw new Error("this key is not the config's keeper");
-      if (!cfg.usdc_mint.equals(mint)) throw new Error("USDC mint does not match the config");
       treasury = cfg.treasury;
       const slotInfo = await base.getAccountInfo(slotPda(0), "confirmed");
       slotRent = await base.getMinimumBalanceForRentExemption(slotInfo?.data.length ?? 1425);
       break;
     } catch (e: any) {
       const m = `${e?.message ?? e}`;
-      if (/not the config|does not match|not found/.test(m)) await die(m);
+      if (/not the config|not found/.test(m)) await die(m);
       emit("rpc_error", { where: "startup", kind: rpcKind(m), message: m.slice(0, 160) });
       await sleep(Math.min(30_000, 2000 * (i + 1)));
     }
@@ -419,9 +450,10 @@ async function main() {
   emit("clock", { offsetSeconds: Number(clockOffsetSeconds().toFixed(2)), previous: null });
   serve();
   if (notifier) watchSite(process.env.WEB_HEALTH_URL || "https://app.twofaced.fun/healthz", (r) => emit("site", { name: "web app", ...r }));
-  for (const m of MARKETS) void marketLoop(m.id);
+  void snapshotLoop();
+  for (const l of LANES) void laneLoop(l);
   void watchLoop();
-  if (process.env.TRAFFIC === "on") startTraffic(trafficWallets(), mint, TIMING, () => latest);
+  if (process.env.TRAFFIC === "on") startTraffic(trafficWallets(), TIMING, () => latest);
 }
 
 void main();

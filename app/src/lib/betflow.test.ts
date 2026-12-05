@@ -66,3 +66,11 @@ test('mainnet beta limit ($10) is respected', () => {
   const f = betFlow(draft({ real: SIDE_UP, call: SIDE_UP, amount: 11 }), { ...ctx, limits: { min: 1, max: 10 } })
   assert.equal(f.reason, 'Bet between $1 and $10')
 })
+
+test('SOL tables: the lowest possible bet and no maximum, said in SOL', () => {
+  const ctx = { limits: { min: 1e-9, max: Infinity }, wallet: true, bettingOpen: true, alreadyBet: false, currency: 'SOL' as const }
+  assert.equal(betFlow({ real: 1, call: 2, amount: 0 }, ctx).reason, 'Bet at least 0.000000001 SOL')
+  assert.equal(betFlow({ real: 1, call: 2, amount: 250 }, ctx).canPlace, true)
+  const usd = { ...ctx, limits: { min: 0.000001, max: Infinity }, currency: 'USDC' as const }
+  assert.equal(betFlow({ real: 1, call: 2, amount: 0 }, usd).reason, 'Bet at least $0.000001')
+})

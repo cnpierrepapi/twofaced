@@ -7,7 +7,7 @@ export interface Alert { key: string; text: string; loud: boolean }
 type Ev = { type: string; [k: string]: any };
 
 const where = (e: Ev, names: string[]) =>
-  [e.market !== undefined && e.market !== null ? names[e.market] ?? `market ${e.market}` : "", e.slotId !== undefined ? `slot ${e.slotId}` : "", e.round !== undefined ? `round ${e.round}` : ""]
+  [e.table ? String(e.table) : e.market !== undefined && e.market !== null ? names[e.market] ?? `market ${e.market}` : "", e.slotId !== undefined ? `slot ${e.slotId}` : "", e.round !== undefined ? `round ${e.round}` : ""]
     .filter(Boolean).join(" ");
 
 const mins = (s: number) => (s >= 120 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`);

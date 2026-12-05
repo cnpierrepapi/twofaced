@@ -12,7 +12,7 @@ const WALLETS = Array.from({ length: 40 }, wallet)
 
 const player = (): PlayerView => ({ wallet: pick(WALLETS), call: pick([1, 2]), challenges: [], paid: false })
 const round = (slotId: number): RoundView => ({
-  slotId, market: Math.floor(slotId / 4), status: pick(['open', 'locked', 'settled', 'free'] as const), round: 100 + slotId,
+  slotId, market: Math.floor(slotId / 4) % 3, currency: slotId >= 12 ? 'SOL' : 'USDC', status: pick(['open', 'locked', 'settled', 'free'] as const), round: 100 + slotId,
   openTs: 1000, lockTs: 1900, closeTs: 3700, lockPrice: 57.1, closePrice: null, visibleUp: 10, visibleDown: 20,
   players: Array.from({ length: Math.floor(rand() * 30) }, player), result: 0, realUp: 0, realDown: 0, fee: 0,
 })

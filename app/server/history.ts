@@ -32,6 +32,11 @@ export class HistoryStore {
     this.db = new DatabaseSync(file)
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
     this.db.exec(SCHEMA)
+    // 5 Dec: SOL tables next to USDC tables. Files from before get the column; their rows are all USDC.
+    for (const t of ['rounds', 'bets', 'challenges']) {
+      const cols = (this.db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name)
+      if (!cols.includes('currency')) this.db.exec(`ALTER TABLE ${t} ADD COLUMN currency TEXT NOT NULL DEFAULT 'USDC'`)
+    }
   }
   close() { this.db.close() }
 
@@ -43,12 +48,13 @@ export class HistoryStore {
     const x = d.rounds[0]
     this.db.exec('BEGIN')
     try {
-      this.db.prepare('INSERT INTO rounds VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
-        x.key, x.slotId, x.market, x.round, x.result, x.settledAt, x.lockPrice, x.closePrice, x.visibleUp, x.visibleDown, x.realUp, x.realDown, x.fee, x.players, JSON.stringify(r))
-      const bet = this.db.prepare('INSERT INTO bets VALUES (?,?,?,?,?,?,?,?,?,?)')
-      for (const b of d.bets) bet.run(b.key, b.seat, b.settledAt, b.market, b.result, b.wallet, b.call, b.realSide, b.amount, b.payout)
-      const ch = this.db.prepare('INSERT INTO challenges VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-      for (const c of d.challenges) ch.run(c.key, c.readerSeat, c.idx, c.settledAt, c.market, c.targetSeat, c.reader, c.target, c.saysLie ? 1 : 0, c.right ? 1 : 0, c.moved)
+      this.db.prepare(`INSERT INTO rounds (key, slot_id, market, round, result, settled_at, lock_price, close_price, visible_up, visible_down,
+        real_up, real_down, fee, players, reveal, currency) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        x.key, x.slotId, x.market, x.round, x.result, x.settledAt, x.lockPrice, x.closePrice, x.visibleUp, x.visibleDown, x.realUp, x.realDown, x.fee, x.players, JSON.stringify(r), x.currency)
+      const bet = this.db.prepare('INSERT INTO bets (key, seat, settled_at, market, result, wallet, call, real_side, amount, payout, currency) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      for (const b of d.bets) bet.run(b.key, b.seat, b.settledAt, b.market, b.result, b.wallet, b.call, b.realSide, b.amount, b.payout, b.currency)
+      const ch = this.db.prepare('INSERT INTO challenges (key, reader_seat, idx, settled_at, market, target_seat, reader, target, says_lie, right, moved, currency) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+      for (const c of d.challenges) ch.run(c.key, c.readerSeat, c.idx, c.settledAt, c.market, c.targetSeat, c.reader, c.target, c.saysLie ? 1 : 0, c.right ? 1 : 0, c.moved, c.currency)
       this.db.exec('COMMIT')
     } catch (e) {
       this.db.exec('ROLLBACK')
@@ -76,12 +82,12 @@ export class HistoryStore {
   dataset(): Dataset {
     if (this.cache) return this.cache
     const rounds = (this.db.prepare('SELECT * FROM rounds ORDER BY settled_at').all() as any[]).map((r): RoundRow => ({
-      key: r.key, slotId: r.slot_id, market: r.market, round: r.round, result: r.result, settledAt: r.settled_at, lockPrice: r.lock_price, closePrice: r.close_price,
+      key: r.key, slotId: r.slot_id, market: r.market, currency: r.currency ?? 'USDC', round: r.round, result: r.result, settledAt: r.settled_at, lockPrice: r.lock_price, closePrice: r.close_price,
       visibleUp: r.visible_up, visibleDown: r.visible_down, realUp: r.real_up, realDown: r.real_down, fee: r.fee, players: r.players,
     }))
     const bets = (this.db.prepare('SELECT * FROM bets ORDER BY settled_at, key, seat').all() as any[]).map(betRow)
     const challenges = (this.db.prepare('SELECT * FROM challenges ORDER BY settled_at, key, reader_seat, idx').all() as any[]).map((c): ChallengeRow => ({
-      key: c.key, settledAt: c.settled_at, market: c.market, readerSeat: c.reader_seat, idx: c.idx, targetSeat: c.target_seat,
+      key: c.key, settledAt: c.settled_at, market: c.market, currency: c.currency ?? 'USDC', readerSeat: c.reader_seat, idx: c.idx, targetSeat: c.target_seat,
       reader: c.reader, target: c.target, saysLie: !!c.says_lie, right: !!c.right, moved: c.moved,
     }))
     this.cache = { rounds, bets, challenges }
@@ -103,7 +109,7 @@ export class HistoryStore {
   }
 }
 
-const betRow = (b: any): BetRow => ({ key: b.key, settledAt: b.settled_at, market: b.market, result: b.result, seat: b.seat, wallet: b.wallet, call: b.call, realSide: b.real_side, amount: b.amount, payout: b.payout })
+const betRow = (b: any): BetRow => ({ key: b.key, settledAt: b.settled_at, market: b.market, currency: b.currency ?? 'USDC', result: b.result, seat: b.seat, wallet: b.wallet, call: b.call, realSide: b.real_side, amount: b.amount, payout: b.payout })
 
 /** The keeper's round_result event (with `detail`, from keeper-2 on) as a reveal. null when it has no seat detail. */
 export function fromKeeperEvent(ev: any): RevealView | null {
@@ -112,7 +118,7 @@ export function fromKeeperEvent(ev: any): RevealView | null {
   const px = (raw: unknown) => { const n = Number(raw ?? 0); return n === 0 ? null : n * 1e-8 }
   const result = ev.result === 'up' ? 1 : ev.result === 'down' ? 2 : 3
   return {
-    slotId: ev.slotId, market: ev.market, round: ev.round, result, lockPrice: px(ev.lockPrice), closePrice: px(ev.closePrice),
+    slotId: ev.slotId, market: ev.market, currency: ev.currency === 'SOL' ? 'SOL' : 'USDC', round: ev.round, result, lockPrice: px(ev.lockPrice), closePrice: px(ev.closePrice),
     visibleUp: d.visibleUp, visibleDown: d.visibleDown, realUp: d.realUp, realDown: d.realDown, fee: ev.fee, settledAt: ev.ts,
     players: d.seats.map((s: any) => ({
       wallet: s.wallet, call: s.call, paid: false, realSide: s.realSide, amount: s.amount, payout: s.payout, profit: s.payout - s.amount,

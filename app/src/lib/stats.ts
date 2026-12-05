@@ -13,15 +13,16 @@
 // - Money is split three ways: betting (the round itself), reading (call-outs you made), face (call-outs on you).
 // - Ratings: every call-out is a duel between the reader's reading rating and the target's poker-face rating (Elo).
 import type { RevealView } from './game.ts'
+import type { Currency } from './currency.ts'
 import { RESULT } from './consts.ts'
 
 export interface RoundRow {
-  key: string; slotId: number; market: number; round: number; result: number; settledAt: number
+  key: string; slotId: number; market: number; currency: Currency; round: number; result: number; settledAt: number
   lockPrice: number | null; closePrice: number | null; visibleUp: number; visibleDown: number; realUp: number; realDown: number; fee: number; players: number
 }
-export interface BetRow { key: string; settledAt: number; market: number; result: number; seat: number; wallet: string; call: number; realSide: number; amount: number; payout: number }
+export interface BetRow { key: string; settledAt: number; market: number; currency: Currency; result: number; seat: number; wallet: string; call: number; realSide: number; amount: number; payout: number }
 export interface ChallengeRow {
-  key: string; settledAt: number; market: number; readerSeat: number; idx: number; targetSeat: number
+  key: string; settledAt: number; market: number; currency: Currency; readerSeat: number; idx: number; targetSeat: number
   reader: string; target: string; saysLie: boolean; right: boolean; moved: number
 }
 export interface Dataset { rounds: RoundRow[]; bets: BetRow[]; challenges: ChallengeRow[] }
@@ -33,10 +34,11 @@ export const roundKey = (slotId: number, round: number) => `${slotId}:${round}`
 
 export function rowsOf(r: RevealView): Dataset {
   const key = roundKey(r.slotId, r.round)
-  const base = { key, settledAt: r.settledAt, market: r.market }
+  const currency: Currency = r.currency ?? 'USDC' // reveals saved before 5 Dec are all USDC
+  const base = { key, settledAt: r.settledAt, market: r.market, currency }
   return {
     rounds: [{
-      key, slotId: r.slotId, market: r.market, round: r.round, result: r.result, settledAt: r.settledAt, lockPrice: r.lockPrice, closePrice: r.closePrice,
+      key, slotId: r.slotId, market: r.market, currency, round: r.round, result: r.result, settledAt: r.settledAt, lockPrice: r.lockPrice, closePrice: r.closePrice,
       visibleUp: r.visibleUp, visibleDown: r.visibleDown, realUp: r.realUp, realDown: r.realDown, fee: r.fee, players: r.players.length,
     }],
     bets: r.players.map((p, seat) => ({ ...base, result: r.result, seat, wallet: p.wallet, call: p.call, realSide: p.realSide, amount: p.amount, payout: p.payout })),
@@ -45,6 +47,11 @@ export function rowsOf(r: RevealView): Dataset {
       saysLie: c.saysLie, right: !!p.challengeRight[idx], moved: p.challengeMoved[idx] ?? 0,
     }))),
   }
+}
+
+/** Only one currency's rounds, bets and call-outs (money is never added across currencies). */
+export function forCurrency(d: Dataset, c: Currency): Dataset {
+  return { rounds: d.rounds.filter((r) => r.currency === c), bets: d.bets.filter((b) => b.currency === c), challenges: d.challenges.filter((x) => x.currency === c) }
 }
 
 export function inWindow(d: Dataset, since: number): Dataset {

@@ -9,7 +9,10 @@ export type Status = "free" | "open" | "locked" | "settled";
 
 export interface SlotView {
   slotId: number;
+  /** the price market (0 SOL, 1 BTC, 2 WIF) */
   market: number;
+  /** market x table set (lanes.ts); a lane opens its own rounds. Missing = the market (one table set). */
+  lane?: number;
   status: Status;
   roundNumber: number;
   openTs: number;
@@ -32,7 +35,7 @@ export type Action =
   | { kind: "pay"; slotId: number; index: number }
   | { kind: "close"; slotId: number }
   | { kind: "wait"; slotId: number; reason: string }
-  | { kind: "no_free_slot"; market: number; lockTs: number };
+  | { kind: "no_free_slot"; lane: number; lockTs: number };
 
 /** What the keeper remembers between ticks: only how many bets each round had at its last publish. */
 export class Memory {
@@ -118,11 +121,11 @@ function decideSlot(s: SlotView, now: number, price: PriceView | null, mem: Memo
   }
 }
 
-/** Every step one market needs right now, slot by slot, plus opening the current round if it isn't open yet. */
+/** Every step one lane needs right now, slot by slot, plus opening the current round if it isn't open yet. */
 export function decideMarket(
-  market: number, slots: SlotView[], now: number, price: PriceView | null, mem: Memory, timing: Timing = NORMAL,
+  lane: number, slots: SlotView[], now: number, price: PriceView | null, mem: Memory, timing: Timing = NORMAL,
 ): Action[] {
-  const mine = slots.filter((s) => s.market === market).sort((a, b) => a.slotId - b.slotId);
+  const mine = slots.filter((s) => (s.lane ?? s.market) === lane).sort((a, b) => a.slotId - b.slotId);
   const actions: Action[] = mine.flatMap((s) => decideSlot(s, now, price, mem));
 
   const boundary = Math.floor(now / timing.spacing) * timing.spacing;
@@ -130,7 +133,7 @@ export function decideMarket(
   const alreadyOpened = mine.some((s) => s.lockTs === lockTs);
   if (!alreadyOpened && lockTs - now >= timing.minBettingLeft) {
     const free = mine.find((s) => s.status === "free");
-    actions.push(free ? { kind: "open", slotId: free.slotId, lockTs, closeTs: lockTs + timing.run } : { kind: "no_free_slot", market, lockTs });
+    actions.push(free ? { kind: "open", slotId: free.slotId, lockTs, closeTs: lockTs + timing.run } : { kind: "no_free_slot", lane, lockTs });
   }
   return actions;
 }

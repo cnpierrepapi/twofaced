@@ -44,7 +44,7 @@ export function Guide({ onClose }: { onClose: () => void }) {
             <ol className="steps">
               <li><b>Pick where your money really goes.</b> UP or DOWN. Nobody sees it until the reveal.</li>
               <li><b>Pick what you tell the table.</b> Same side if you're playing it straight. The other side if you're bluffing. Everyone sees this one.</li>
-              <li><b>Pick how much.</b> $1 to $100.</li>
+              <li><b>Pick how much.</b> Any amount, no cap. SOL tables pay in SOL, USDC tables in USDC.</li>
               <li><b>Read the table.</b> Once your bet is in you get 3 call-outs. Hit LIAR or HONEST on anyone's call.</li>
               <li><b>The reveal.</b> The price locks, the round runs, then every real bet comes out. Winners split the pot.</li>
             </ol>

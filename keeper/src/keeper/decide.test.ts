@@ -279,3 +279,14 @@ test("47: an error code is read from the hex form too (custom program error: 0x1
   assert.equal(classifyError({ kind: "close", slotId: 0 }, "Simulation failed: custom program error: 0x1785", []), "already_done");
   assert.equal(classifyError({ kind: "lock", slotId: 0 }, "Simulation failed: custom program error: 0x1784", []), "retry");
 });
+
+// ------------------------------------------------------------------ lanes (5 Dec: USDC tables + SOL tables)
+
+test("two lanes on the same market open their own rounds: the SOL-table lane uses slots 12-15, not 0-3", () => {
+  // slots carry lane = floor(id / 4); market = lane % 3. Lane 0 (SOL/USDC) already has this boundary's round.
+  const withLane = (s: SlotView) => ({ ...s, lane: Math.floor(s.slotId / 4), market: Math.floor(s.slotId / 4) % 3 });
+  const all = [...market(0, { 0: openRound(T + BETTING_SECONDS) }), ...market(3)].map(withLane);
+  assert.deepEqual(kinds(decideMarket(0, all, T + 30, fresh(T + 30), new Memory())), []);
+  assert.deepEqual(decideMarket(3, all, T + 30, fresh(T + 30), new Memory()),
+    [{ kind: "open", slotId: 12, lockTs: T + BETTING_SECONDS, closeTs: T + BETTING_SECONDS + RUN_SECONDS }]);
+});

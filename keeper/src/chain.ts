@@ -46,14 +46,18 @@ const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z
 export const IDL = JSON.parse(fs.readFileSync(process.env.IDL_PATH || path.join(HERE, "..", "idl", "twofaced.json"), "utf8"));
 export const PROGRAM_ID = new PublicKey(IDL.address);
 
+import { SLOT_IDS as ALL_SLOTS, marketOfSlot as marketIndexOfSlot } from "./keeper/lanes.js";
+export { LANES, NATIVE_MINT, currencyOf, laneName, laneOf, setOf, units } from "./keeper/lanes.js";
+
 export const SLOTS_PER_MARKET = 4;
 export const MARKETS = [
   { id: 0, name: "SOL", feed: new PublicKey("ENYwebBThHzmzwPLAQvCucUTsjyfBSZdD9ViXksS4jPu") },
   { id: 1, name: "BTC", feed: new PublicKey("71wtTRDY8Gxgw56bXFt2oc6qeAbTxzStdNiC425Z51sr") },
   { id: 2, name: "WIF", feed: new PublicKey("Cy6KSY9DCcJ5HiKL3H4ir6XiSC1PczCCJj7LEe9Y8A7x") },
 ] as const;
-export const SLOT_IDS = MARKETS.flatMap((m) => Array.from({ length: SLOTS_PER_MARKET }, (_, i) => m.id * SLOTS_PER_MARKET + i));
-export const marketOfSlot = (slotId: number) => MARKETS[Math.floor(slotId / SLOTS_PER_MARKET)];
+/** 24 slots: 0-11 USDC tables (test-USDC on devnet), 12-23 SOL tables; see keeper/lanes.ts. */
+export const SLOT_IDS = ALL_SLOTS;
+export const marketOfSlot = (slotId: number) => MARKETS[marketIndexOfSlot(slotId)];
 
 export const USD = 1_000_000n;
 export const SIDE_UP = 1; // state.rs: SIDE_UP = 1, SIDE_DOWN = 2
@@ -217,7 +221,8 @@ export const slotPda = (slotId: number) => pda([Buffer.from("slot"), u16(slotId)
 export const poolPda = (slotId: number) => pda([Buffer.from("pool"), slotPda(slotId).toBuffer()]);
 export const poolPermission = (slotId: number) => permissionPdaFromAccount(poolPda(slotId));
 export const betPda = (slotId: number, player: PublicKey) => pda([Buffer.from("bet"), slotPda(slotId).toBuffer(), player.toBuffer()]);
-export const profilePda = (player: PublicKey) => pda([Buffer.from("profile"), player.toBuffer()]);
+/** Seed "player" since 5 Dec (profiles gained a SOL P&L field; the old "profile" accounts are orphaned on devnet). */
+export const profilePda = (player: PublicKey) => pda([Buffer.from("player"), player.toBuffer()]);
 export const ata = (owner: PublicKey, mint: PublicKey) => getAssociatedTokenAddressSync(mint, owner, true);
 export const slotEata = (slotId: number, mint: PublicKey) => deriveEphemeralAta(slotPda(slotId), mint)[0];
 

@@ -1,0 +1,36 @@
+// Which tables you're looking at: SOL (the main currency, his call 5 Dec) or USDC. Kept in the link (?c=usdc) so a
+// shared link opens on the same tables, and remembered on this device. Every page follows the same choice.
+import { useEffect, useState } from 'react'
+import { parseCurrency, type Currency } from './currency'
+
+const KEY = 'tf-currency'
+const EVENT = 'tf-currency'
+
+function current(): Currency {
+  if (typeof window === 'undefined') return 'SOL'
+  const q = new URLSearchParams(window.location.search).get('c')
+  if (q) return parseCurrency(q)
+  try { return parseCurrency(window.localStorage.getItem(KEY)) } catch { return 'SOL' }
+}
+
+export function useCurrency(): [Currency, (c: Currency) => void] {
+  const [c, setC] = useState<Currency>(current)
+  useEffect(() => {
+    const sync = () => setC(current())
+    window.addEventListener(EVENT, sync)
+    window.addEventListener('popstate', sync)
+    return () => { window.removeEventListener(EVENT, sync); window.removeEventListener('popstate', sync) }
+  }, [])
+  const set = (next: Currency) => {
+    try { window.localStorage.setItem(KEY, next) } catch { /* private mode */ }
+    const q = new URLSearchParams(window.location.search)
+    if (next === 'SOL') q.delete('c'); else q.set('c', next.toLowerCase())
+    const s = q.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${s ? `?${s}` : ''}`)
+    window.dispatchEvent(new Event(EVENT))
+  }
+  return [c, set]
+}
+
+/** The SOL | USDC switch. */
+export const CURRENCY_LABEL: Record<Currency, string> = { SOL: 'SOL', USDC: 'USDC' }

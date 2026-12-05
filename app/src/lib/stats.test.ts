@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RevealView } from './game.ts'
-import { FLOORS, leaderboards, marketStats, playerStats, ratings, rowsOf, wilson, type Dataset } from './stats.ts'
+import { FLOORS, forCurrency, leaderboards, marketStats, playerStats, ratings, rowsOf, wilson, type Dataset } from './stats.ts'
 
 const UP = 1, DOWN = 2, VOID = 3
 type P = [wallet: string, call: number, real: number, amount: number, payout: number]
@@ -172,4 +172,19 @@ test('a window keeps only rounds settled inside it', async () => {
   const last = d.rounds[1].settledAt
   assert.equal(inWindow(d, last - 1).rounds.length, 1)
   assert.equal(inWindow(d, 0).bets.length, 2)
+})
+
+// ------------------------------------------------------------------ currencies (5 Dec: SOL tables next to USDC tables)
+
+test('every row carries its currency; rounds saved before 5 Dec count as USDC', () => {
+  const old = round(UP, [['a', UP, UP, 10, 19.4], ['b', DOWN, DOWN, 10, 0]], [[1, 0, true, false, 0]])
+  const sol = round(UP, [['a', UP, UP, 0.01, 0.0194], ['b', DOWN, DOWN, 0.01, 0]], [], { slotId: 12, currency: 'SOL' } as any)
+  const d = data(old, sol)
+  assert.deepEqual(d.rounds.map((r) => r.currency), ['USDC', 'SOL'])
+  assert.deepEqual(d.bets.map((b) => b.currency), ['USDC', 'USDC', 'SOL', 'SOL'])
+  assert.deepEqual(d.challenges.map((c) => c.currency), ['USDC'])
+  const s = forCurrency(d, 'SOL')
+  assert.equal(s.rounds.length, 1)
+  assert.equal(s.bets.length, 2)
+  near(playerStats(s).players.a.pnl.total, 0.0094)
 })

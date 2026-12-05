@@ -17,9 +17,16 @@ const get = (p: string) => { const r = api.handle(new URL(p, 'http://x')); asser
 const json = (p: string) => { const r = get(p); assert.equal(r.status, 200, `${p}: ${r.body}`); return JSON.parse(String(r.body)) }
 
 test('leaderboard: four boards, the baseline, the floors and the window', () => {
-  const b = json('/api/stats/leaderboard?window=all')
+  // the fixture is live data from before 5 Dec: all USDC tables
+  const b = json('/api/stats/leaderboard?window=all&currency=USDC')
   for (const k of ['readers', 'pokerFaces', 'bluffers', 'bettors']) assert.ok(Array.isArray(b[k]), k)
   assert.equal(b.window, 'all')
+  assert.equal(b.currency, 'USDC')
+  // SOL is the default currency (his call 5 Dec): no SOL rounds in the fixture, so no money boards, same skill boards
+  const d = json('/api/stats/leaderboard?window=all')
+  assert.equal(d.currency, 'SOL')
+  assert.equal(d.bettors.length, 0)
+  assert.deepEqual(d.readers.map((p: any) => p.wallet), b.readers.map((p: any) => p.wallet))
   assert.ok(b.baseline.noSkillRead >= 0.5 && b.baseline.noSkillRead <= 1)
   assert.equal(typeof b.floors.reads, 'number')
   assert.ok(b.bettors.length > 0)
@@ -30,7 +37,7 @@ test('leaderboard: four boards, the baseline, the floors and the window', () => 
 test('windows: an unknown window is refused, 24h only sees the last day', () => {
   assert.equal(get('/api/stats/leaderboard?window=forever').status, 400)
   const away = new StatsApi(store, () => ({}), () => last + 3 * 86400)
-  const day = JSON.parse(String(away.handle(new URL('http://x/api/stats/leaderboard?window=24h'))!.body))
+  const day = JSON.parse(String(away.handle(new URL('http://x/api/stats/leaderboard?window=24h&currency=USDC'))!.body))
   assert.equal(day.bettors.length, 0)
 })
 
@@ -68,7 +75,7 @@ test('export: CSV and JSON for rounds, bets and call-outs, with a since filter',
   assert.equal(csv.status, 200)
   assert.match(csv.type, /text\/csv/)
   const lines = String(csv.body).trim().split('\n')
-  assert.equal(lines[0], 'key,settledAt,market,result,seat,wallet,call,realSide,amount,payout')
+  assert.equal(lines[0], 'key,settledAt,market,currency,result,seat,wallet,call,realSide,amount,payout')
   assert.equal(lines.length - 1, reveals.reduce((a, r) => a + r.players.length, 0))
   const ch = JSON.parse(String(get('/api/export/challenges.json').body))
   assert.ok(Array.isArray(ch) && ch.length > 0 && 'right' in ch[0])
@@ -87,4 +94,27 @@ test('results are cached for a short while, and a new round clears the cache', (
 test('paths outside the API are left alone', () => {
   assert.equal(api.handle(new URL('http://x/api/state')), null)
   assert.equal(api.handle(new URL('http://x/')), null)
+})
+
+test('currency: money boards count only that currency, skill boards count every round; bad currency refused', () => {
+  const s2 = new HistoryStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'twofaced-api-cur-')), 'h.db'))
+  for (const r of reveals) s2.ingest(r)
+  // one SOL round with a wallet nobody else uses
+  const solOnly = 'So1PLAYER1111111111111111111111111111111111'
+  const sr = { ...reveals[0], slotId: 12, round: 9_999, currency: 'SOL', settledAt: last, players: reveals[0].players.map((p, i) => (i === 0 ? { ...p, wallet: solOnly } : p)) } as RevealView
+  s2.ingest(sr)
+  const a2 = new StatsApi(s2, () => ({}), () => last + 60)
+  const q = (p: string) => JSON.parse(String(a2.handle(new URL(p, 'http://x'))!.body))
+  const sol = q('/api/stats/leaderboard?window=all&currency=SOL')
+  const usdc = q('/api/stats/leaderboard?window=all&currency=USDC')
+  assert.equal(sol.currency, 'SOL')
+  assert.ok(sol.bettors.some((p: any) => p.wallet === solOnly), 'SOL bettors include the SOL-only wallet')
+  assert.ok(!usdc.bettors.some((p: any) => p.wallet === solOnly), 'USDC bettors do not')
+  assert.equal(sol.bettors.length <= reveals[0].players.length, true, 'SOL money board only has that one round\'s players')
+  assert.deepEqual(sol.readers.map((p: any) => p.wallet), usdc.readers.map((p: any) => p.wallet), 'skill boards ignore currency')
+  assert.equal(a2.handle(new URL('http://x/api/stats/leaderboard?currency=DOGE'))!.status, 400)
+  const pl = q(`/api/stats/player/${solOnly}?window=all&currency=SOL`)
+  assert.equal(pl.currency, 'SOL')
+  assert.ok(pl.money && typeof pl.money.total === 'number')
+  assert.ok(pl.recent.every((r: any) => r.currency === 'SOL' || r.currency === 'USDC'))
 })

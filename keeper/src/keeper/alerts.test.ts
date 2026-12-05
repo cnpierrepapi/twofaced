@@ -112,3 +112,10 @@ test("the sender posts chat, text and the silent flag", async () => {
   assert.match(url, /sendMessage$/);
   assert.deepEqual(body, { chat_id: "42", text: "hello", disable_notification: true, disable_web_page_preview: true });
 });
+
+test("alerts name the table (market + currency) when the event carries one", () => {
+  const a = alertFor({ type: "anomaly", code: "stuck_open", market: 1, lane: 4, table: "BTC/SOL", slotId: 17, round: 3, detail: "x" }, ["SOL", "BTC", "WIF"], "TWO FACED devnet");
+  assert.ok(a && a.text.includes("BTC/SOL slot 17 round 3"), a?.text);
+  const b = alertFor({ type: "anomaly", code: "stuck_open", market: 1, slotId: 5, round: 3, detail: "x" }, ["SOL", "BTC", "WIF"], "TWO FACED devnet");
+  assert.ok(b && b.text.includes("BTC slot 5 round 3"), b?.text);
+});

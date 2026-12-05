@@ -33,10 +33,15 @@ const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
 const DIST = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'dist')
 const tee = new Connection(ENDPOINTS[NETWORK].tee, 'confirmed')
 fs.mkdirSync(DATA_DIR, { recursive: true })
-const REVEALS_FILE = path.join(DATA_DIR, 'reveals.jsonl')
+// History files per network and season. Season 2 on devnet = the 5 Dec reset (24 tables, SOL + USDC): the new
+// tables count rounds from 1 again, so the old files (reveals.jsonl, history.db) would clash. They stay on the
+// volume untouched. Mainnet starts its own files.
+const SEASON: Record<Network, number> = { devnet: 2, mainnet: 1 }
+const TAG = `${NETWORK}-s${SEASON[NETWORK]}`
+const REVEALS_FILE = path.join(DATA_DIR, `reveals.${TAG}.jsonl`)
 const handles = new HandleStore(path.join(DATA_DIR, 'handles.json'))
-// every revealed round, for the stats pages and exports (rebuilt from reveals.jsonl if the database is new)
-const history = new HistoryStore(path.join(DATA_DIR, 'history.db'))
+// every revealed round, for the stats pages and exports (rebuilt from the reveals file if the database is new)
+const history = new HistoryStore(path.join(DATA_DIR, `history.${TAG}.db`))
 const imported = history.importJsonl(REVEALS_FILE)
 const stats = new StatsApi(history, () => handles.all())
 console.log(`history: ${history.dataset().rounds.length} rounds (${imported} new from reveals.jsonl)`)

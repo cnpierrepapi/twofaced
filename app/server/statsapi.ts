@@ -1,11 +1,13 @@
 // The public stats API over the history store (tests in statsapi.test.ts).
-//   GET /api/stats/leaderboard?window=24h|7d|all     readers, poker faces, bluffers, bettors + the no-skill baseline
-//   GET /api/stats/player/<wallet>?window=...         one player's numbers, ratings and recent rounds
+//   GET /api/stats/leaderboard?window=24h|7d|all&currency=SOL|USDC   readers, poker faces, bluffers, bettors + baseline
+//   GET /api/stats/player/<wallet>?window=...&currency=...            one player's numbers, ratings and recent rounds
+//   Reading skill counts every round; money (bettors, bluffers, P&L) is one currency at a time (default SOL).
 //   GET /api/stats/round/<slot>/<round>               one round's full reveal
 //   GET /api/stats/markets?window=...                 honesty, bluff gap, calls vs money, honesty by hour
 //   GET /api/export/{rounds,bets,challenges}.{csv,json}?since=<unix seconds>
 // Results are cached for 30 s, and cleared whenever a new round comes in.
-import { FLOORS, inWindow, leaderboards, marketStats, playerStats, ratings, type Dataset, type Rating } from '../src/lib/stats.ts'
+import { FLOORS, forCurrency, inWindow, leaderboards, marketStats, playerStats, ratings, type Dataset, type Rating } from '../src/lib/stats.ts'
+import type { Currency } from '../src/lib/currency.ts'
 import type { HistoryStore } from './history.ts'
 
 export interface Reply { status: number; type: string; body: string }
@@ -21,9 +23,9 @@ function csv(rows: Record<string, unknown>[], columns: string[]): string {
   return [columns.join(','), ...rows.map((r) => columns.map((c) => cell(r[c])).join(','))].join('\n') + '\n'
 }
 const COLUMNS = {
-  rounds: ['key', 'slotId', 'market', 'round', 'result', 'settledAt', 'lockPrice', 'closePrice', 'visibleUp', 'visibleDown', 'realUp', 'realDown', 'fee', 'players'],
-  bets: ['key', 'settledAt', 'market', 'result', 'seat', 'wallet', 'call', 'realSide', 'amount', 'payout'],
-  challenges: ['key', 'settledAt', 'market', 'readerSeat', 'idx', 'targetSeat', 'reader', 'target', 'saysLie', 'right', 'moved'],
+  rounds: ['key', 'slotId', 'market', 'currency', 'round', 'result', 'settledAt', 'lockPrice', 'closePrice', 'visibleUp', 'visibleDown', 'realUp', 'realDown', 'fee', 'players'],
+  bets: ['key', 'settledAt', 'market', 'currency', 'result', 'seat', 'wallet', 'call', 'realSide', 'amount', 'payout'],
+  challenges: ['key', 'settledAt', 'market', 'currency', 'readerSeat', 'idx', 'targetSeat', 'reader', 'target', 'saysLie', 'right', 'moved'],
 } as const
 
 export class StatsApi {
@@ -57,14 +59,23 @@ export class StatsApi {
     return { name, data: WINDOWS[name] ? inWindow(all, this.now() - WINDOWS[name]) : all }
   }
 
+  private currency(url: URL): Currency | null {
+    const c = (url.searchParams.get('currency') ?? 'SOL').toUpperCase()
+    return c === 'SOL' || c === 'USDC' ? c : null
+  }
+
   private route(url: URL): Reply {
     const parts = url.pathname.split('/').filter(Boolean) // api, stats|export, ...
     if (parts[1] === 'export') return this.export(parts[2] ?? '', url)
     const what = parts[2]
+    const currency = this.currency(url)
+    if (!currency) return err(400, 'currency must be SOL or USDC')
     if (what === 'leaderboard') {
       const w = this.windowed(url)
       if (!w) return err(400, 'window must be 24h, 7d or all')
-      return ok({ window: w.name, floors: FLOORS, updatedAt: this.now(), ...leaderboards(w.data, 20, FLOORS, this.ratings()), handles: this.handles() })
+      const skill = leaderboards(w.data, 20, FLOORS, this.ratings())
+      const money = leaderboards(forCurrency(w.data, currency), 20, FLOORS, this.ratings())
+      return ok({ window: w.name, currency, floors: FLOORS, updatedAt: this.now(), ...skill, bluffers: money.bluffers, bettors: money.bettors, handles: this.handles() })
     }
     if (what === 'markets') {
       const w = this.windowed(url)
@@ -77,10 +88,15 @@ export class StatsApi {
       const w = this.windowed(url)
       if (!w) return err(400, 'window must be 24h, 7d or all')
       const { baseline, players } = playerStats(w.data)
+      const mine = playerStats(forCurrency(w.data, currency)).players[wallet]
+      const money = mine?.pnl ?? { total: 0, betting: 0, read: 0, face: 0 }
+      const all = players[wallet]
+      // skill from every round; money and volume from this currency only
+      const stats = all ? { ...all, volume: mine?.volume ?? 0, pnl: money } : null
       const recent = this.store.playerRounds(wallet, 30).map((b) => ({
-        ...b, face: b.call === b.realSide ? 'honest' : 'bluff', won: b.realSide === b.result, profit: Math.round((b.payout - b.amount) * 1e6) / 1e6,
+        ...b, face: b.call === b.realSide ? 'honest' : 'bluff', won: b.realSide === b.result, profit: Math.round((b.payout - b.amount) * 1e9) / 1e9,
       }))
-      return ok({ wallet, handle: this.handles()[wallet] ?? null, window: w.name, floors: FLOORS, baseline, stats: players[wallet] ?? null, rating: this.ratings()[wallet] ?? null, recent })
+      return ok({ wallet, handle: this.handles()[wallet] ?? null, window: w.name, currency, floors: FLOORS, baseline, stats, money, rating: this.ratings()[wallet] ?? null, recent })
     }
     if (what === 'round') {
       const slot = Number(parts[3]), round = Number(parts[4])

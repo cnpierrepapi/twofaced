@@ -7,8 +7,10 @@ export interface ProfileView {
   bluffsWon: number
   reads: number
   rightReads: number
-  /** Net result in dollars. */
+  /** Net result at USDC tables, in dollars. */
   netPnl: number
+  /** Net result at SOL tables, in SOL. */
+  netPnlSol?: number
 }
 
 export interface TrackRecord {

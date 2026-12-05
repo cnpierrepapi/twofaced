@@ -5,7 +5,9 @@ import './stats.css'
 import { MARKETS, type RevealView } from './lib/game'
 import { MARKET_NAMES } from './lib/consts'
 import { aliasFor } from './lib/names'
-import { money, price, short } from './lib/format'
+import { price, short } from './lib/format'
+import { CURRENCIES, amount, type Currency } from './lib/currency'
+import { useCurrency } from './lib/useCurrency'
 import type { Baseline, Boards, Edge, MarketStats, PlayerStats, Rate, Rating } from './lib/stats'
 import { boardHeadline, calloutLine, edgeText, needText, pct, roundHeadline } from './lib/statstext'
 import { Mask } from './Mask'
@@ -14,7 +16,16 @@ import { Link } from './Link'
 type Win = '24h' | '7d' | 'all'
 const WINDOWS: { id: Win; label: string }[] = [{ id: '24h', label: '24h' }, { id: '7d', label: '7 days' }, { id: 'all', label: 'All time' }]
 const nameOf = (w: string, handles: Record<string, string>) => (handles[w] ? `@${handles[w]}` : aliasFor(w))
-const signed = (v: number) => `${v >= 0 ? '+' : '-'}${money(Math.abs(v))}`
+const signed = (v: number, c: Currency) => (v === 0 ? amount(0, c) : amount(v, c, { signed: true }))
+
+/** Money on these pages is one currency at a time; reading skill counts every round. */
+function CurrencySeg({ cur, onPick }: { cur: Currency; onPick: (c: Currency) => void }) {
+  return (
+    <div className="seg cur-seg" role="radiogroup" aria-label="Money in">
+      {CURRENCIES.map((c) => <button key={c} role="radio" aria-checked={cur === c} className={cur === c ? 'on' : ''} onClick={() => onPick(c)}>{c}</button>)}
+    </div>
+  )
+}
 
 function useJson<T>(url: string, refreshMs = 60_000) {
   const [state, setState] = useState<{ data: T | null; error: string | null; url: string }>({ data: null, error: null, url })
@@ -101,9 +112,10 @@ export function BoardPage() {
   const [{ tab, win }, setSel] = useState(readSearch)
   const select = (next: { tab: Tab; win: Win }) => {
     setSel(next)
-    window.history.replaceState(null, '', `${window.location.pathname}?tab=${next.tab}&w=${next.win}`)
+    window.history.replaceState(null, '', `${window.location.pathname}?tab=${next.tab}&w=${next.win}${cur === 'USDC' ? '&c=usdc' : ''}`)
   }
-  const board = useJson<BoardData>(`/api/stats/leaderboard?window=${win}`)
+  const [cur, setCur] = useCurrency()
+  const board = useJson<BoardData>(`/api/stats/leaderboard?window=${win}&currency=${cur}`)
   const markets = useJson<{ markets: MarketStats[] }>(`/api/stats/markets?window=${win}`)
   const b = board.data
   const top = b?.readers[0]
@@ -117,13 +129,14 @@ export function BoardPage() {
         <div className="seg" role="radiogroup" aria-label="Time window">
           {WINDOWS.map((w) => <button key={w.id} role="radio" aria-checked={win === w.id} className={win === w.id ? 'on' : ''} onClick={() => select({ tab, win: w.id })}>{w.label}</button>)}
         </div>
+        <CurrencySeg cur={cur} onPick={setCur} />
       </div>
 
       <div className="sp-tabs" role="tablist">
         {TABS.map((x) => <button key={x.id} role="tab" aria-selected={tab === x.id} className={tab === x.id ? 'on' : ''} onClick={() => select({ tab: x.id, win })}>{x.label}</button>)}
       </div>
       <p className="sp-blurb">{t.blurb}</p>
-      {!b ? <Loading error={board.error} /> : <BoardList tab={tab} b={b} />}
+      {!b ? <Loading error={board.error} /> : <BoardList tab={tab} b={b} cur={cur} />}
 
       <div className="sp-more">
         <Expander title="The market" summary={markets.data ? marketSummary(markets.data.markets) : undefined}>
@@ -143,14 +156,14 @@ export function BoardPage() {
   )
 }
 
-function BoardList({ tab, b }: { tab: Tab; b: BoardData }) {
+function BoardList({ tab, b, cur }: { tab: Tab; b: BoardData; cur: Currency }) {
   const rows = b[tab] as (PlayerStats & { rating?: number })[]
   if (!rows.length) {
     const empty: Record<Tab, string> = {
       readers: `Nobody has ${b.floors.reads} call-outs in this window yet. Give it a few rounds.`,
       pokerFaces: `Nobody has been called out ${b.floors.readAt} times in this window yet.`,
       bluffers: `Nobody with ${b.floors.rounds} rounds has bluffed in this window yet.`,
-      bettors: 'No rounds in this window yet.',
+      bettors: `No ${cur} rounds in this window yet.`,
     }
     return <p className="sp-msg">{empty[tab]}</p>
   }
@@ -176,12 +189,12 @@ function BoardList({ tab, b }: { tab: Tab; b: BoardData }) {
           {tab === 'bluffers' && <>
             <span className="fact mono">bluffed {p.bluffs} of {p.rounds}</span>
             <b className="big mono">{p.bluffsWon} won</b>
-            <span className={`fact mono ${p.pnl.face >= 0 ? 'up' : 'down'}`} title="Money from people calling them out">{signed(p.pnl.face)} from call-outs</span>
+            <span className={`fact mono ${p.pnl.face >= 0 ? 'up' : 'down'}`} title="Money from people calling them out">{signed(p.pnl.face, cur)} from call-outs</span>
           </>}
           {tab === 'bettors' && <>
             <span className="fact mono">{p.rounds} rounds</span>
-            <b className={`big mono ${p.pnl.betting >= 0 ? 'up' : 'down'}`}>{signed(p.pnl.betting)}</b>
-            <span className="fact mono dim">staked {money(p.volume, false)}</span>
+            <b className={`big mono ${p.pnl.betting >= 0 ? 'up' : 'down'}`}>{signed(p.pnl.betting, cur)}</b>
+            <span className="fact mono dim">staked {amount(p.volume, cur, { short: true })}</span>
           </>}
         </li>
       ))}
@@ -246,7 +259,8 @@ function HowItWorks({ baseline, floors }: { baseline?: Baseline; floors?: { read
 interface PlayerData {
   wallet: string; handle: string | null; floors: { rounds: number; reads: number; readAt: number }; baseline: Baseline
   stats: PlayerStats | null; rating: Rating | null
-  recent: { key: string; settledAt: number; market: number; result: number; call: number; realSide: number; amount: number; payout: number; profit: number; face: 'honest' | 'bluff'; won: boolean }[]
+  currency: Currency
+  recent: { key: string; settledAt: number; market: number; currency?: Currency; result: number; call: number; realSide: number; amount: number; payout: number; profit: number; face: 'honest' | 'bluff'; won: boolean }[]
 }
 const side = (s: number) => (s === 1 ? 'UP' : s === 2 ? 'DOWN' : '?')
 
@@ -255,7 +269,8 @@ const PLAYER_WINDOWS: { id: Win; label: string }[] = [{ id: '24h', label: 'Last 
 export function PlayerPage({ wallet }: { wallet: string }) {
   const [win, setWin] = useState<Win>(() => (new URLSearchParams(window.location.search).get('w') === '24h' ? '24h' : 'all'))
   const pick = (w: Win) => { setWin(w); window.history.replaceState(null, '', `${window.location.pathname}${w === 'all' ? '' : '?w=24h'}`) }
-  const { data, error } = useJson<PlayerData>(`/api/stats/player/${wallet}?window=${win}`)
+  const [cur, setCur] = useCurrency()
+  const { data, error } = useJson<PlayerData>(`/api/stats/player/${wallet}?window=${win}&currency=${cur}`)
   const name = data?.handle ? `@${data.handle}` : aliasFor(wallet)
   return (
     <section className="sp player">
@@ -272,6 +287,7 @@ export function PlayerPage({ wallet }: { wallet: string }) {
       <div className="seg player-seg" role="radiogroup" aria-label="Time window">
         {PLAYER_WINDOWS.map((w) => <button key={w.id} role="radio" aria-checked={win === w.id} className={win === w.id ? 'on' : ''} onClick={() => pick(w.id)}>{w.label}</button>)}
       </div>
+      <CurrencySeg cur={cur} onPick={setCur} />
       {!data ? <Loading error={error} /> : !data.stats ? <p className="sp-msg">{win === '24h' ? 'No rounds in the last 24 hours.' : 'No rounds for this wallet yet.'}</p> : <PlayerBody d={data} win={win} />}
     </section>
   )
@@ -306,12 +322,12 @@ function PlayerBody({ d, win }: { d: PlayerData; win: Win }) {
           <span className="t-note">Honest {s.honest.k} of {s.rounds} rounds. Bluffed {s.bluffs}, won {s.bluffsWon} of those.</span>
         </div>
         <div className="tile">
-          <span className="t-label">Money</span>
-          <b className={`t-big mono ${s.pnl.total >= 0 ? 'up' : 'down'}`}>{signed(s.pnl.total)}</b>
+          <span className="t-label">Money in {d.currency}</span>
+          <b className={`t-big mono ${s.pnl.total >= 0 ? 'up' : 'down'}`}>{signed(s.pnl.total, d.currency)}</b>
           <dl className="t-split mono">
-            <dt>Betting</dt><dd>{signed(s.pnl.betting)}</dd>
-            <dt>Reading</dt><dd>{signed(s.pnl.read)}</dd>
-            <dt>Being read</dt><dd>{signed(s.pnl.face)}</dd>
+            <dt>Betting</dt><dd>{signed(s.pnl.betting, d.currency)}</dd>
+            <dt>Reading</dt><dd>{signed(s.pnl.read, d.currency)}</dd>
+            <dt>Being read</dt><dd>{signed(s.pnl.face, d.currency)}</dd>
           </dl>
         </div>
       </div>
@@ -327,7 +343,7 @@ function PlayerBody({ d, win }: { d: PlayerData; win: Win }) {
                 <span className="mono dim">{MARKET_NAMES[r.market]} #{round}</span>
                 <span>said <b>{side(r.call)}</b>, bet <b>{side(r.realSide)}</b></span>
                 <span className={`sp-tag ${r.face === 'bluff' ? 'b' : 'h'}`}>{r.face === 'bluff' ? 'BLUFF' : 'HONEST'}</span>
-                <span className={`mono ${r.profit > 0 ? 'up' : r.profit < 0 ? 'down' : 'dim'}`}>{r.profit === 0 ? 'even' : signed(r.profit)}</span>
+                <span className={`mono ${r.profit > 0 ? 'up' : r.profit < 0 ? 'down' : 'dim'}`}>{r.profit === 0 ? 'even' : signed(r.profit, r.currency ?? 'USDC')}</span>
               </Link>
             </li>
           )
@@ -350,12 +366,12 @@ export function RoundPage({ slot, round }: { slot: number; round: number }) {
   )
 }
 
-function SplitBar({ label, up, down }: { label: string; up: number; down: number }) {
+function SplitBar({ label, up, down, cur }: { label: string; up: number; down: number; cur: Currency }) {
   const total = up + down || 1
   return (
     <div className="split">
       <span className="split-label">{label}</span>
-      <div className="split-bar" role="img" aria-label={`${label}: UP ${money(up, false)}, DOWN ${money(down, false)}`}>
+      <div className="split-bar" role="img" aria-label={`${label}: UP ${amount(up, cur, { short: true })}, DOWN ${amount(down, cur, { short: true })}`}>
         <span className="u" style={{ width: `${(up / total) * 100}%` }}>{up / total >= 0.12 && <>UP {pct(up / total)}</>}</span>
         <span className="d" style={{ width: `${(down / total) * 100}%` }}>{down / total >= 0.12 && <>DOWN {pct(down / total)}</>}</span>
       </div>
@@ -365,6 +381,7 @@ function SplitBar({ label, up, down }: { label: string; up: number; down: number
 
 function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: Record<string, string> }) {
   const m = MARKETS[v.market]
+  const cur: Currency = v.currency ?? 'USDC'
   const names = v.players.map((p) => nameOf(p.wallet, handles))
   const bluffs = v.players.filter((p) => p.call !== p.realSide).length
   const callouts = v.players.flatMap((p, i) => p.challenges.map((c, j) => ({ i, c, right: p.challengeRight[j], moved: p.challengeMoved[j] ?? 0 })))
@@ -373,9 +390,9 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
     <>
       <div className="sp-hero row">
         <div className="grow">
-          <p className="sp-kicker">{m.name} · round {v.round} · settled {when.toISOString().slice(11, 16)} UTC {when.toISOString().slice(0, 10)}</p>
+          <p className="sp-kicker">{m.name} · {cur} table · round {v.round} · settled {when.toISOString().slice(11, 16)} UTC {when.toISOString().slice(0, 10)}</p>
           <h2>{roundHeadline(v)}</h2>
-          <p className="sp-sub mono">{price(v.lockPrice, m.decimals)} → {price(v.closePrice, m.decimals)} · {v.players.length} players · {bluffs} bluffing · pot {money(v.realUp + v.realDown, false)}</p>
+          <p className="sp-sub mono">{price(v.lockPrice, m.decimals)} → {price(v.closePrice, m.decimals)} · {v.players.length} players · {bluffs} bluffing · pot {amount(v.realUp + v.realDown, cur, { short: true })}</p>
         </div>
         <div className="sp-gap">
           <b className="mono">{Math.round(gap * 100)}<small>pts</small></b>
@@ -384,15 +401,15 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
         <Share />
       </div>
       <div className="splits">
-        <SplitBar label="What the table said" up={v.visibleUp} down={v.visibleDown} />
-        <SplitBar label="Where the money really was" up={v.realUp} down={v.realDown} />
+        <SplitBar label="What the table said" up={v.visibleUp} down={v.visibleDown} cur={cur} />
+        <SplitBar label="Where the money really was" up={v.realUp} down={v.realDown} cur={cur} />
       </div>
 
       {callouts.length > 0 && (
         <Expander title={`Call-outs (${callouts.length})`} summary={`${callouts.filter((x) => x.right).length} right`} open={callouts.length <= 8}>
           <ul className="sp-calls">
             {callouts.map(({ i, c, right, moved }, k) => (
-              <li key={k} className={right ? 'ok' : 'miss'}>{calloutLine(names[i], names[c.target] ?? '?', c.saysLie, right, moved)}</li>
+              <li key={k} className={right ? 'ok' : 'miss'}>{calloutLine(names[i], names[c.target] ?? '?', c.saysLie, right, moved, cur)}</li>
             ))}
           </ul>
         </Expander>
@@ -410,8 +427,8 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
                   <td><span className="seat-who"><Mask wallet={p.wallet} size={22} exposed={bluff} /><Link to={{ page: 'player', wallet: p.wallet }}>{names[i]}</Link>{bluff && <span className="sp-tag b">BLUFF</span>}</span></td>
                   <td className={p.call === 1 ? 'up' : 'down'}>{side(p.call)}</td>
                   <td className={p.realSide === 1 ? 'up' : 'down'}>{side(p.realSide)}</td>
-                  <td className="num mono">{money(p.amount)}</td>
-                  <td className={`num mono ${p.profit > 0 ? 'up' : p.profit < 0 ? 'dim' : ''}`}>{money(p.payout)}</td>
+                  <td className="num mono">{amount(p.amount, cur)}</td>
+                  <td className={`num mono ${p.profit > 0 ? 'up' : p.profit < 0 ? 'dim' : ''}`}>{amount(p.payout, cur)}</td>
                 </tr>
               )
             })}

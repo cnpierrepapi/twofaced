@@ -4,6 +4,7 @@ import { PublicKey } from '@solana/web3.js'
 import { BorshAccountsCoder } from '@anchor-lang/core'
 import idl from '../twofaced.idl.json'
 import type { ProfileView } from './record.ts'
+import { DECIMALS, SLOT_IDS as ALL_SLOTS, currencyOfMint, type Currency } from './currency.ts'
 
 export const IDL = idl as any
 export const PROGRAM_ID = new PublicKey(IDL.address)
@@ -23,9 +24,11 @@ export const MARKETS = [
   { id: 1, name: 'BTC', feed: new PublicKey('71wtTRDY8Gxgw56bXFt2oc6qeAbTxzStdNiC425Z51sr'), decimals: 0 },
   { id: 2, name: 'WIF', feed: new PublicKey('Cy6KSY9DCcJ5HiKL3H4ir6XiSC1PczCCJj7LEe9Y8A7x'), decimals: 4 },
 ] as const
-export const SLOT_IDS = Array.from({ length: MARKETS.length * SLOTS_PER_MARKET }, (_, i) => i)
+/** 24 tables: 0-11 USDC (test-USDC on devnet), 12-23 SOL (currency.ts). */
+export const SLOT_IDS = ALL_SLOTS
 export const PRICE_EXPONENT = -8
 export const USDC_DECIMALS = 6
+export type { Currency } from './currency.ts'
 export { SIDE_UP, SIDE_DOWN, RESULT } from './consts.ts'
 
 const u16 = (v: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b }
@@ -34,7 +37,8 @@ export const configPda = pda([Buffer.from('config')])
 export const slotPda = (slotId: number) => pda([Buffer.from('slot'), u16(slotId)])
 export const poolPda = (slotId: number) => pda([Buffer.from('pool'), slotPda(slotId).toBuffer()])
 export const betPda = (slotId: number, player: PublicKey) => pda([Buffer.from('bet'), slotPda(slotId).toBuffer(), player.toBuffer()])
-export const profilePda = (player: PublicKey) => pda([Buffer.from('profile'), player.toBuffer()])
+/** Seed "player" since 5 Dec (profiles gained a SOL P&L field). */
+export const profilePda = (player: PublicKey) => pda([Buffer.from('player'), player.toBuffer()])
 
 // ------------------------------------------------------------------ plain views (what the server sends browsers)
 
@@ -44,14 +48,16 @@ export interface PlayerView { wallet: string; call: number; challenges: Challeng
 export interface RoundView {
   slotId: number
   market: number
+  /** the table's stake currency; every amount in this view is in it (whole SOL or dollars) */
+  currency: Currency
   status: Status
   round: number
   openTs: number
   lockTs: number
   closeTs: number
-  lockPrice: number | null // in dollars
+  lockPrice: number | null // the market price, in dollars
   closePrice: number | null
-  visibleUp: number // dollars on the bar
+  visibleUp: number // money on the bar, in the table's currency
   visibleDown: number
   players: PlayerView[]
   result: number
@@ -62,6 +68,8 @@ export interface RoundView {
 export interface RevealView {
   slotId: number
   market: number
+  /** missing on reveals saved before 5 Dec: those are USDC */
+  currency?: Currency
   round: number
   result: number
   lockPrice: number | null
@@ -88,15 +96,18 @@ export interface LiveState {
 }
 
 const n = (x: any) => Number(x.toString())
-const usd = (x: any) => n(x) / 10 ** USDC_DECIMALS
+const units = (x: any, c: Currency) => n(x) / 10 ** DECIMALS[c]
 const px = (x: any) => (n(x) === 0 ? null : n(x) * 10 ** PRICE_EXPONENT)
 
 export function decodeRound(slotId: number, data: Buffer | Uint8Array): RoundView {
   const raw: any = coder.decode('RoundSlot', Buffer.from(data))
   const count: number = raw.player_count
+  const currency = currencyOfMint((raw.mint as PublicKey).toBase58())
+  const usd = (x: any) => units(x, currency)
   return {
     slotId,
     market: raw.market,
+    currency,
     status: Object.keys(raw.status)[0].toLowerCase() as Status,
     round: n(raw.round_number),
     openTs: n(raw.open_ts),
@@ -121,8 +132,9 @@ export function decodeRound(slotId: number, data: Buffer | Uint8Array): RoundVie
 
 export function decodeReveal(round: RoundView, poolData: Buffer | Uint8Array, settledAt: number): RevealView {
   const pool: any = coder.decode('Pool', Buffer.from(poolData))
+  const usd = (x: any) => units(x, round.currency)
   return {
-    slotId: round.slotId, market: round.market, round: round.round, result: round.result,
+    slotId: round.slotId, market: round.market, currency: round.currency, round: round.round, result: round.result,
     lockPrice: round.lockPrice, closePrice: round.closePrice, visibleUp: round.visibleUp, visibleDown: round.visibleDown,
     realUp: round.realUp, realDown: round.realDown, fee: round.fee, settledAt,
     players: round.players.map((p, i) => ({
@@ -143,7 +155,7 @@ export function decodeProfile(data: Buffer | Uint8Array): ProfileView & { player
   return {
     player: (raw.player as PublicKey).toBase58(),
     rounds: raw.rounds, trueCalls: raw.true_calls, bluffs: raw.bluffs, bluffsWon: raw.bluffs_won,
-    reads: raw.reads, rightReads: raw.right_reads, netPnl: n(raw.net_pnl) / 10 ** USDC_DECIMALS,
+    reads: raw.reads, rightReads: raw.right_reads, netPnl: n(raw.net_pnl) / 10 ** USDC_DECIMALS, netPnlSol: n(raw.net_pnl_sol) / 10 ** DECIMALS.SOL,
   }
 }
 

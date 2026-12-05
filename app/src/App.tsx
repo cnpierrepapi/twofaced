@@ -4,6 +4,8 @@ import { Market, RevealBand } from './Market'
 import { Help } from './Help'
 import { Link, useRoute } from './Link'
 import { BoardPage, PlayerPage, RoundPage } from './Stats'
+import { CURRENCIES } from './lib/currency'
+import { useCurrency } from './lib/useCurrency'
 
 /** Devnet preview only: ?as=<wallet> shows the tables as that player sees them (read-only, nothing is signed). */
 function previewWallet(network: string | undefined) {
@@ -16,6 +18,7 @@ export default function App() {
   const route = useRoute()
   const onTables = route.page === 'tables'
   const me = previewWallet(state?.network)
+  const [cur, setCur] = useCurrency()
   const players = new Set(state?.rounds.flatMap((r) => r.players.map((p) => p.wallet)) ?? []).size
   const liveBets = state?.rounds.reduce((a, r) => a + (r.status === 'open' ? r.players.length : 0), 0) ?? 0
   return (
@@ -47,10 +50,19 @@ export default function App() {
           </div>
         </div>
       </header>
-      {onTables && state && <RevealBand state={state} />}
+      {onTables && (
+        <div className="curbar">
+          <span className="curbar-k">Play in</span>
+          <div className="curseg" role="radiogroup" aria-label="Which tables: staked in SOL or USDC">
+            {CURRENCIES.map((c) => <button key={c} role="radio" aria-checked={cur === c} className={cur === c ? 'on' : ''} onClick={() => setCur(c)}>{c}</button>)}
+          </div>
+          <span className="curbar-note">{cur === 'SOL' ? 'Bet SOL, win SOL.' : state?.network === 'mainnet' ? 'Bet USDC, win USDC.' : 'Bet test-USDC, win test-USDC. Play money.'}</span>
+        </div>
+      )}
+      {onTables && state && <RevealBand state={state} cur={cur} />}
       {onTables && (
         <main className="tables">
-          {state ? MARKETS.map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} />) : <p className="loading">Pulling up a chair…</p>}
+          {state ? MARKETS.map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} cur={cur} />) : <p className="loading">Pulling up a chair…</p>}
         </main>
       )}
       {route.page === 'board' && <BoardPage />}

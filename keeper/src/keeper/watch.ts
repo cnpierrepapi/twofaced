@@ -2,7 +2,7 @@
 // The watcher reads the chain on its own every minute and does not trust the keeper loop's view of itself.
 import { KEEPER_WINDOW, NORMAL, type SlotView, type Timing } from "./decide.js";
 
-export interface Anomaly { code: string; market?: number; slotId?: number; round?: number; detail: string }
+export interface Anomaly { code: string; market?: number; lane?: number; slotId?: number; round?: number; detail: string }
 export interface WatchInput {
   now: number;
   /** `lamports` here = the slot's spare lamports above its rent (the sponsor reserve for bets). */
@@ -23,7 +23,7 @@ export function findAnomalies(w: WatchInput): Anomaly[] {
   const out: Anomaly[] = [];
   const { now } = w;
   for (const s of w.slots) {
-    const at = { market: s.market, slotId: s.slotId, round: s.roundNumber };
+    const at = { market: s.market, lane: s.lane, slotId: s.slotId, round: s.roundNumber };
     if (s.status === "open" && now > s.lockTs + KEEPER_WINDOW + GRACE) {
       out.push({ code: "stuck_open", ...at, detail: `still open ${now - s.lockTs}s after lock time` });
     }
@@ -41,9 +41,12 @@ export function findAnomalies(w: WatchInput): Anomaly[] {
   const timing = w.timing ?? NORMAL;
   const boundary = Math.floor(now / timing.spacing) * timing.spacing;
   if (now - boundary > 60) {
-    for (const m of [0, 1, 2]) {
-      if (!w.slots.some((s) => s.market === m && s.lockTs === boundary + timing.betting)) {
-        out.push({ code: "no_round", market: m, detail: `no round opened for the ${new Date(boundary * 1000).toISOString()} slot` });
+    // one round per lane (market x table set); without lanes, one per market
+    const lanes = [...new Set(w.slots.map((s) => s.lane ?? s.market))].sort((a, b) => a - b);
+    for (const l of lanes) {
+      if (!w.slots.some((s) => (s.lane ?? s.market) === l && s.lockTs === boundary + timing.betting)) {
+        const market = w.slots.find((s) => (s.lane ?? s.market) === l)!.market;
+        out.push({ code: "no_round", market, lane: l, detail: `no round opened for the ${new Date(boundary * 1000).toISOString()} slot` });
       }
     }
   }
@@ -176,11 +179,11 @@ export function summarize(events: Ev[], since: number, until: number) {
 
 // ------------------------------------------------------------------ seat detail for round_result
 
-const usd6 = (x: any) => Number(String(x ?? 0)) / 1e6;
-
-/** Every seat of a settled round, in dollars, so the event log alone can rebuild the round's history (the web reads
- * the same thing from the public pool, but only while the pool stays public). */
-export function seatDetail(raw: any, pool: any, count: number) {
+/** Every seat of a settled round, in whole units of the table's currency (USDC: dollars, 6 decimals; SOL: 9), so
+ * the event log alone can rebuild the round's history (the web reads the same thing from the public pool, but only
+ * while the pool stays public). */
+export function seatDetail(raw: any, pool: any, count: number, decimals = 6) {
+  const usd6 = (x: any) => Number(String(x ?? 0)) / 10 ** decimals;
   return {
     visibleUp: usd6(raw.visible_up), visibleDown: usd6(raw.visible_down), realUp: usd6(raw.real_up), realDown: usd6(raw.real_down),
     seats: (raw.roster as any[]).slice(0, count).map((e, k) => ({

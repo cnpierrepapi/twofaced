@@ -6,7 +6,7 @@ import { MAX_CALLS, rowActions } from './challenge.ts'
 const ME = 'Me1111111111111111111111111111111111111111'
 const p = (wallet: string, call = SIDE_UP, challenges: PlayerView['challenges'] = []): PlayerView => ({ wallet, call, challenges, paid: false })
 const round = (players: PlayerView[], extra: Partial<RoundView> = {}): RoundView => ({
-  slotId: 0, market: 0, status: 'open', round: 7, openTs: 1000, lockTs: 1900, closeTs: 3700,
+  slotId: 0, market: 0, currency: 'USDC', status: 'open', round: 7, openTs: 1000, lockTs: 1900, closeTs: 3700,
   lockPrice: null, closePrice: null, visibleUp: 0, visibleDown: 0, players, result: 0, realUp: 0, realDown: 0, fee: 0, ...extra,
 })
 const NOW = 1500

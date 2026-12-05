@@ -36,3 +36,8 @@ test('call-out lines say who, what, whether they were right, and what moved', ()
   assert.equal(calloutLine('Velvet Fox', 'Dusk Otter', true, true, 0), 'Velvet Fox called Dusk Otter a liar. Right. No profit to take.')
   for (const s of [boardHeadline(null), roundHeadline({ market: 1, round: 1, result: 1, visibleUp: 1, visibleDown: 0, realUp: 1, realDown: 0 })]) assert.ok(!s.includes('—'))
 })
+
+test('call-out lines speak the table currency (SOL tables since 5 Dec)', () => {
+  assert.equal(calloutLine('A', 'B', true, true, 0.0291, 'SOL'), 'A called B a liar. Right. Took 0.0291 SOL.')
+  assert.equal(calloutLine('A', 'B', false, false, 2, 'USDC'), 'A called B honest. Wrong. Paid $2.00.')
+})

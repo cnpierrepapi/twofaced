@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { SIDE_DOWN, SIDE_UP } from './lib/game'
 import { betFlow, type BetDraft } from './lib/betflow'
-import { money } from './lib/format'
+import { amount, type Currency } from './lib/currency'
 
-const CHIPS = [5, 10, 25, 100]
+const CHIPS: Record<Currency, number[]> = { USDC: [5, 10, 25, 100], SOL: [0.01, 0.05, 0.1, 0.5] }
 const LockIcon = () => (
   <svg width="10" height="11" viewBox="0 0 10 11" aria-hidden><rect x="1" y="5" width="8" height="6" rx="1" fill="currentColor" /><path d="M3 5V3.5a2 2 0 0 1 4 0V5" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>
 )
@@ -25,9 +25,10 @@ function SidePick({ value, onPick, label }: { value: number | null; onPick: (s: 
  * Place your bluff, in order: 1 real side (hidden), 2 public call, 3 amount, 4 place.
  * Each step opens once the one before it is done. Call-outs open after the bet is in.
  */
-export function BetPanel({ wallet, bettingOpen, limits, onClose }: { wallet: boolean; bettingOpen: boolean; limits: { min: number; max: number }; onClose: () => void }) {
+export function BetPanel({ wallet, bettingOpen, limits, currency, onClose }: { wallet: boolean; bettingOpen: boolean; limits: { min: number; max: number }; currency: Currency; onClose: () => void }) {
   const [d, setD] = useState<BetDraft>({ real: null, call: null, amount: null })
-  const f = betFlow(d, { limits, wallet, bettingOpen, alreadyBet: false })
+  const f = betFlow(d, { limits, wallet, bettingOpen, alreadyBet: false, currency })
+  const chips = CHIPS[currency]
   const step = f.step === 'read' ? 5 : f.step
   const cls = (n: number) => `step ${step === n ? 'now' : step > n ? 'done' : 'later'}`
   return (
@@ -42,13 +43,13 @@ export function BetPanel({ wallet, bettingOpen, limits, onClose }: { wallet: boo
         {f.bluff != null && <p className={`verdict ${f.bluff ? 'v-bluff' : 'v-straight'}`}>{f.bluff ? `Bluffing: you'll say ${name(d.call)}, your money's on ${name(d.real)}.` : `Playing it straight: ${name(d.call)} both ways.`}</p>}
       </div>
       <div className={cls(3)} aria-disabled={step < 3}>
-        <div className="step-head"><span className="n">3</span><b>How much</b><span className="lock">{money(limits.min, false)} to {money(limits.max, false)}</span></div>
+        <div className="step-head"><span className="n">3</span><b>How much</b><span className="lock">{Number.isFinite(limits.max) ? `${amount(limits.min, currency)} to ${amount(limits.max, currency)}` : `any amount, in ${currency}`}</span></div>
         {step >= 3 && (
           <div className="amount">
-            {CHIPS.filter((c) => c <= limits.max).map((c) => (
-              <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => setD({ ...d, amount: c })}>${c}</button>
+            {chips.filter((c) => c <= limits.max).map((c) => (
+              <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => setD({ ...d, amount: c })}>{amount(c, currency, { short: true })}</button>
             ))}
-            <label className="custom"><span>$</span><input inputMode="decimal" aria-label="Amount in dollars" placeholder="other" value={d.amount != null && !CHIPS.includes(d.amount) ? String(d.amount) : ''}
+            <label className="custom"><span>{currency === 'USDC' ? '$' : 'SOL'}</span><input inputMode="decimal" aria-label={`Amount in ${currency === 'USDC' ? 'dollars' : 'SOL'}`} placeholder="other" value={d.amount != null && !chips.includes(d.amount) ? String(d.amount) : ''}
               onChange={(e) => setD({ ...d, amount: e.target.value === '' ? null : Number(e.target.value) })} /></label>
           </div>
         )}
@@ -56,7 +57,7 @@ export function BetPanel({ wallet, bettingOpen, limits, onClose }: { wallet: boo
       <div className={cls(4)} aria-disabled={step < 4}>
         <div className="step-head"><span className="n">4</span><b>Place it</b></div>
         {step >= 3 && f.reason && <p className="why">{f.reason}</p>}
-        {step === 4 && !f.reason && <p className="summary">{money(d.amount ?? 0, false)} on {name(d.real)}, hidden. The table sees {name(d.call)}.</p>}
+        {step === 4 && !f.reason && <p className="summary">{amount(d.amount ?? 0, currency)} on {name(d.real)}, hidden. The table sees {name(d.call)}.</p>}
         <div className="row">
           <button className="place" disabled={!f.canPlace}>Place your bluff</button>
           <button className="cancel" onClick={onClose}>Cancel</button>

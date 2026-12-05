@@ -1,0 +1,36 @@
+// Table sets (5 Dec, PLAN 13): slots 0-11 = USDC tables (test-USDC on devnet), 12-23 = SOL tables. Mirrors keeper/lanes.ts.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { SLOT_IDS, amount, currencyOfMint, currencyOfSlot, laneOf, parseCurrency, setOf } from './currency.ts'
+
+test('24 tables: 0-11 USDC, 12-23 SOL, lanes of 4', () => {
+  assert.equal(SLOT_IDS.length, 24)
+  assert.deepEqual([0, 11, 12, 23].map(setOf), [0, 0, 1, 1])
+  assert.deepEqual([0, 4, 12, 23].map(laneOf), [0, 1, 3, 5])
+  assert.deepEqual([0, 12].map(currencyOfSlot), ['USDC', 'SOL'])
+})
+
+test('a mint names its currency: wrapped SOL is SOL, anything else is USDC', () => {
+  assert.equal(currencyOfMint('So11111111111111111111111111111111111111112'), 'SOL')
+  assert.equal(currencyOfMint('HtpQsMBC48XspTJkHMMwrhieCmXVK7Q1sEm1oG5Rz2rk'), 'USDC')
+})
+
+test('amounts read naturally in each currency', () => {
+  assert.equal(amount(29.1, 'USDC'), '$29.10')
+  assert.equal(amount(1234.5, 'USDC', { short: true }), '$1,235')
+  assert.equal(amount(0.0291, 'SOL'), '0.0291 SOL')
+  assert.equal(amount(2.5, 'SOL'), '2.5 SOL')
+  assert.equal(amount(0.000000001, 'SOL'), '0.000000001 SOL') // the 1-lamport minimum, shown exactly
+  assert.equal(amount(0, 'SOL'), '0 SOL')
+  assert.equal(amount(-0.0105, 'SOL', { signed: true }), '-0.0105 SOL')
+  assert.equal(amount(0.0105, 'SOL', { signed: true }), '+0.0105 SOL')
+  assert.equal(amount(-3, 'USDC', { signed: true }), '-$3.00')
+  assert.equal(amount(0.000001, 'USDC'), '$0.000001') // the 1-unit USDC minimum, shown exactly
+})
+
+test('the currency picker in links: sol / usdc, anything else falls back to SOL (the main currency)', () => {
+  assert.equal(parseCurrency('usdc'), 'USDC')
+  assert.equal(parseCurrency('SOL'), 'SOL')
+  assert.equal(parseCurrency(null), 'SOL')
+  assert.equal(parseCurrency('doge'), 'SOL')
+})

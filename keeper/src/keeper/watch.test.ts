@@ -153,3 +153,15 @@ test("seat detail: every seat's call, real side, stake, payout and call-outs, in
     ],
   });
 });
+
+test("no_round is per lane: the SOL-table lane of a market is flagged even when its USDC lane has a round", () => {
+  const T2 = T + 120;
+  const boundary = Math.floor(T2 / 900) * 900;
+  const s = (id: number, lockTs: number) => ({
+    slotId: id, lane: Math.floor(id / 4), market: Math.floor(id / 4) % 3, status: lockTs ? "open" as const : "free" as const,
+    roundNumber: 1, openTs: 0, lockTs, closeTs: lockTs + 1800, playerCount: 0, paid: [], lamports: 5_000_000,
+  });
+  const slots = [0, 4, 8, 12, 16, 20].map((id) => s(id, id === 12 ? 0 : boundary + 900));
+  const c = findAnomalies({ now: T2, slots, feedAge: { 0: 1, 1: 1, 2: 1 }, keeperLamports: 1e9 }).map((a) => `${a.code}:l${a.lane}:m${a.market}`);
+  assert.deepEqual(c, ["no_round:l3:m0"]);
+});

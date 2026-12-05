@@ -184,11 +184,11 @@
           }
         },
         {
-          "name": "slot_usdc",
+          "name": "slot_tokens",
           "writable": true
         },
         {
-          "name": "treasury_usdc",
+          "name": "treasury_tokens",
           "writable": true
         },
         {
@@ -284,10 +284,10 @@
           }
         },
         {
-          "name": "usdc_mint"
+          "name": "mint"
         },
         {
-          "name": "slot_usdc",
+          "name": "slot_tokens",
           "writable": true,
           "pda": {
             "seeds": [
@@ -334,7 +334,7 @@
               },
               {
                 "kind": "account",
-                "path": "usdc_mint"
+                "path": "mint"
               }
             ],
             "program": {
@@ -418,12 +418,11 @@
                 "kind": "const",
                 "value": [
                   112,
-                  114,
-                  111,
-                  102,
-                  105,
                   108,
-                  101
+                  97,
+                  121,
+                  101,
+                  114
                 ]
               },
               {
@@ -598,12 +597,11 @@
                 "kind": "const",
                 "value": [
                   112,
-                  114,
-                  111,
-                  102,
-                  105,
                   108,
-                  101
+                  97,
+                  121,
+                  101,
+                  114
                 ]
               },
               {
@@ -1037,9 +1035,6 @@
           }
         },
         {
-          "name": "usdc_mint"
-        },
-        {
           "name": "keeper"
         },
         {
@@ -1054,14 +1049,6 @@
         {
           "name": "fee_bps",
           "type": "u16"
-        },
-        {
-          "name": "min_bet",
-          "type": "u64"
-        },
-        {
-          "name": "max_bet",
-          "type": "u64"
         }
       ]
     },
@@ -1169,6 +1156,9 @@
     },
     {
       "name": "init_slot",
+      "docs": [
+        "Creates a table: its stake token is the `mint` account passed in, with these bet limits."
+      ],
       "discriminator": [
         197,
         55,
@@ -1249,12 +1239,15 @@
           }
         },
         {
-          "name": "usdc_mint"
+          "name": "mint",
+          "docs": [
+            "The table's stake token (wrapped SOL or USDC), stored on the slot."
+          ]
         },
         {
-          "name": "slot_usdc",
+          "name": "slot_tokens",
           "docs": [
-            "The round's escrow: the slot's USDC account (delegated to the rollup as an eATA)."
+            "The round's escrow: the slot's token account (delegated to the rollup as an eATA)."
           ],
           "writable": true,
           "pda": {
@@ -1302,7 +1295,7 @@
               },
               {
                 "kind": "account",
-                "path": "usdc_mint"
+                "path": "mint"
               }
             ],
             "program": {
@@ -1389,6 +1382,14 @@
         {
           "name": "slot_id",
           "type": "u16"
+        },
+        {
+          "name": "min_bet",
+          "type": "u64"
+        },
+        {
+          "name": "max_bet",
+          "type": "u64"
         }
       ]
     },
@@ -1705,11 +1706,11 @@
           "writable": true
         },
         {
-          "name": "player_usdc",
+          "name": "player_tokens",
           "writable": true
         },
         {
-          "name": "slot_usdc",
+          "name": "slot_tokens",
           "writable": true
         },
         {
@@ -1721,12 +1722,11 @@
                 "kind": "const",
                 "value": [
                   112,
-                  114,
-                  111,
-                  102,
-                  105,
                   108,
-                  101
+                  97,
+                  121,
+                  101,
+                  114
                 ]
               },
               {
@@ -1865,11 +1865,11 @@
           }
         },
         {
-          "name": "player_usdc",
+          "name": "player_tokens",
           "writable": true
         },
         {
-          "name": "slot_usdc",
+          "name": "slot_tokens",
           "writable": true
         },
         {
@@ -2258,11 +2258,11 @@
           }
         },
         {
-          "name": "slot_usdc",
+          "name": "slot_tokens",
           "writable": true
         },
         {
-          "name": "treasury_usdc",
+          "name": "treasury_tokens",
           "writable": true
         },
         {
@@ -2722,20 +2722,8 @@
             "type": "pubkey"
           },
           {
-            "name": "usdc_mint",
-            "type": "pubkey"
-          },
-          {
             "name": "fee_bps",
             "type": "u16"
-          },
-          {
-            "name": "min_bet",
-            "type": "u64"
-          },
-          {
-            "name": "max_bet",
-            "type": "u64"
           },
           {
             "name": "bump",
@@ -2908,7 +2896,14 @@
           {
             "name": "net_pnl",
             "docs": [
-              "Net result across rounds in USDC base units (final payout minus stake)."
+              "Net result across rounds at non-SOL tables, in that token's base units (USDC: 6 decimals)."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "net_pnl_sol",
+            "docs": [
+              "Net result across rounds at SOL tables, in lamports."
             ],
             "type": "i64"
           }
@@ -3071,6 +3066,22 @@
           {
             "name": "paid_count",
             "type": "u8"
+          },
+          {
+            "name": "mint",
+            "docs": [
+              "The table's stake token (wrapped SOL or USDC) and its bet limits, set once at init_slot.",
+              "Appended last so every earlier field keeps its offset."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "min_bet",
+            "type": "u64"
+          },
+          {
+            "name": "max_bet",
+            "type": "u64"
           }
         ]
       }
@@ -3114,8 +3125,12 @@
     },
     {
       "name": "PROFILE_SEED",
+      "docs": [
+        "\"player\", not \"profile\": profiles gained a SOL P&L field on 5 Dec, so they live at new addresses",
+        "(the old devnet ones are delegated and can't be resized)."
+      ],
       "type": "bytes",
-      "value": "[112, 114, 111, 102, 105, 108, 101]"
+      "value": "[112, 108, 97, 121, 101, 114]"
     },
     {
       "name": "SLOT_SEED",

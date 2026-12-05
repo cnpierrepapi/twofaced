@@ -1,7 +1,7 @@
-// Reading the game from the private rollup: all 12 slots + the 3 price feeds in ONE request, turned into the
+// Reading the game from the private rollup: all 24 slots + the 3 price feeds in ONE request, turned into the
 // plain views decide.ts and watch.ts work on.
 import { Connection, PublicKey } from "@solana/web3.js";
-import { MARKETS, SLOT_IDS, coder, poolPda, slotPda, statusName } from "../chain.js";
+import { MARKETS, SLOT_IDS, coder, laneOf, poolPda, slotPda, statusName } from "../chain.js";
 import type { PriceView, SlotView, Status } from "./decide.js";
 import type { RevealInput } from "./watch.js";
 
@@ -10,6 +10,9 @@ const n = (x: any) => Number(x.toString());
 const b = (x: any) => BigInt(x.toString());
 
 export interface FullSlot extends SlotView {
+  lane: number;
+  /** the table's stake token (wrapped SOL or USDC), read from the slot itself */
+  mint: PublicKey;
   lamports: number;
   players: PublicKey[];
   raw: any;
@@ -33,6 +36,8 @@ export function slotView(slotId: number, raw: any, lamports: number): FullSlot {
   return {
     slotId,
     market: raw.market,
+    lane: laneOf(slotId),
+    mint: new PublicKey(raw.mint),
     status: statusName(raw.status) as Status,
     roundNumber: n(raw.round_number),
     openTs: n(raw.open_ts),
