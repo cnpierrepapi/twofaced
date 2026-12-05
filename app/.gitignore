@@ -28,4 +28,4 @@ spike/
 
 # local server data (reveals, handles)
 data/
-data-dev/
+data-*/
