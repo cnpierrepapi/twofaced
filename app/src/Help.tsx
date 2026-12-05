@@ -3,13 +3,13 @@ import { markGuideSeen, shouldShowGuide } from './lib/guide'
 
 const store = () => (typeof window === 'undefined' ? undefined : window.localStorage)
 
-/** The "?" button on every screen, and the how-to-play guide it opens (also opens by itself on a first visit). */
+/** The "How to play" button in the pinned top bar on every page, and the how-to-play guide it opens (also opens by itself on a first visit). */
 export function Help() {
   const [open, setOpen] = useState(() => shouldShowGuide(store()))
   const button = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <button ref={button} className="help-btn" aria-label="Help" aria-haspopup="dialog" onClick={() => setOpen(true)}>?</button>
+      <button ref={button} className="help-btn" aria-label="Help" aria-haspopup="dialog" onClick={() => setOpen(true)}><span className="q" aria-hidden>?</span><span className="help-word">How to play</span></button>
       {open && <Guide onClose={() => { setOpen(false); button.current?.focus() }} />}
     </>
   )

@@ -20,6 +20,11 @@ export default function App() {
   const liveBets = state?.rounds.reduce((a, r) => a + (r.status === 'open' ? r.players.length : 0), 0) ?? 0
   return (
     <div className="page">
+      <nav className="navbar" aria-label="Pages">
+        <Link to={{ page: 'tables' }} className={`pagelink ${onTables ? 'on' : ''}`}>Tables</Link>
+        <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' ? 'on' : ''}`}>Stats</Link>
+        <Help />
+      </nav>
       <header className={`top ${onTables ? '' : 'compact'}`}>
         <Link to={{ page: 'tables' }} className="wordmark-link" title="Back to the tables">
           <h1 className="wordmark" aria-label="TWO FACED">
@@ -32,10 +37,6 @@ export default function App() {
           <p className="sub">UP or DOWN on SOL, BTC and WIF. Everyone sees your call. Nobody sees your real bet until the reveal.</p>
         </div>
         <div className="side">
-          <nav className="side-row pages" aria-label="Pages">
-            <Link to={{ page: 'tables' }} className={`pagelink ${onTables ? 'on' : ''}`}>Tables</Link>
-            <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' ? 'on' : ''}`}>Stats</Link>
-          </nav>
           <div className="side-row">
             <span className={`net ${connected ? 'on' : ''}`}>{state?.network === 'mainnet' ? 'MAINNET BETA' : 'DEVNET'} · {connected ? 'live' : 'connecting'}</span>
             <button className="wallet" disabled title="Wallet sign-in is the next build">{me ? `Viewing as ${me.slice(0, 4)}…` : 'Connect wallet'}</button>
@@ -55,7 +56,6 @@ export default function App() {
       {route.page === 'board' && <BoardPage />}
       {route.page === 'player' && <PlayerPage key={route.wallet} wallet={route.wallet} />}
       {route.page === 'round' && <RoundPage key={`${route.slot}:${route.round}`} slot={route.slot} round={route.round} />}
-      <Help />
     </div>
   )
 }

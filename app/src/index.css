@@ -26,7 +26,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .small { font-size: 11.5px; }
 
 /* ------------------------------------------------------------------ top: asymmetric, wordmark bleeds left */
-.page { min-height: 100vh; padding-bottom: 80px; background:
+.page { min-height: 100vh; padding-bottom: 40px; background:
   radial-gradient(900px 500px at -10% -20%, rgba(198,255,61,.10), transparent 60%),
   radial-gradient(900px 600px at 110% -10%, rgba(255,61,139,.12), transparent 60%), var(--bg); }
 .top { display: grid; grid-template-columns: auto 1fr auto; gap: 40px; align-items: end; padding: 34px 36px 20px; border-bottom: 1px solid var(--line); }
@@ -197,8 +197,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .band-faces { display: flex; flex-direction: column; gap: 6px; padding-left: 20px; }
 
 /* ------------------------------------------------------------------ help: on every screen */
-.help-btn { position: fixed; left: 20px; bottom: 20px; z-index: 40; width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--gold); color: #120d00; font: 400 28px 'Anton', sans-serif; cursor: pointer; box-shadow: 3px 3px 0 #000, 0 6px 24px rgba(0,0,0,.5); }
-.help-btn:hover { transform: translate(-1px, -1px); }
+/* pinned top bar: page links + how to play, always on screen and never over the content */
+.navbar { position: sticky; top: 0; z-index: 40; display: flex; justify-content: flex-end; align-items: center; gap: 4px; padding: 0 24px; min-height: 52px; background: rgba(8,8,11,.88); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.help-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; min-width: 48px; padding: 0 14px 0 6px; margin-left: 6px; border: 0; background: none; color: var(--ink); font-weight: 700; font-size: 14px; cursor: pointer; }
+.help-btn .q { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--gold); color: #120d00; font: 400 20px 'Anton', sans-serif; box-shadow: 2px 2px 0 #000; }
+.help-btn:hover .q { transform: translate(-1px, -1px); }
+@media (max-width: 420px) { .navbar { padding: 0 8px; } .help-btn { padding-right: 6px; } .help-btn .help-word { display: none; } }
 .scrim { position: fixed; inset: 0; z-index: 50; background: rgba(4,4,6,.72); display: grid; place-items: center; padding: 20px; }
 .guide { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; background: #121218; border: 1px solid var(--line); border-top: 4px solid var(--gold); border-radius: 4px; padding: 20px 24px 22px; }
 .guide header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }

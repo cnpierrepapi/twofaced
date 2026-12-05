@@ -20,7 +20,7 @@ import { ConnLimiter, RateLimiter, clientIp } from './limits.ts'
 import { alertFor, notifierFromEnv, watchSite } from './alerts.ts'
 import { HistoryStore } from './history.ts'
 import { StatsApi } from './statsapi.ts'
-import { injectMeta, metaFor } from './og.ts'
+import { injectMeta, metaFor, robotsTxt, sitemapXml } from './og.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
@@ -132,6 +132,7 @@ function send(req: http.IncomingMessage, res: http.ServerResponse, status: numbe
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp',
+  '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml',
 }
 
 http.createServer(guard((req, res) => {
@@ -168,6 +169,8 @@ http.createServer(guard((req, res) => {
     const r = stats.handle(url)!
     return send(req, res, r.status, { 'content-type': r.type, 'cache-control': r.status === 200 ? 'public, max-age=30' : 'no-store', 'access-control-allow-origin': '*' }, r.body)
   }
+  if (url.pathname === '/robots.txt') return send(req, res, 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' }, robotsTxt(String(req.headers.host ?? '')))
+  if (url.pathname === '/sitemap.xml') return send(req, res, 200, { 'content-type': 'application/xml', 'cache-control': 'public, max-age=900' }, sitemapXml(String(req.headers.host ?? ''), history))
   if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok') }
   // the built app, with every unknown path falling back to index.html
   const file = path.join(DIST, path.normalize(url.pathname).replace(/^([/\\])+/, ''))
@@ -177,7 +180,7 @@ http.createServer(guard((req, res) => {
   const target = url.pathname !== '/' && file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(DIST, page)
   if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
   const isHtml = target.endsWith('.html')
-  const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': isHtml ? 'no-cache' : 'public, max-age=31536000, immutable' }
+  const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': isHtml ? 'no-cache' : url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' }
   // shared player / round / board links get their own title and preview line
   const meta = page === 'app.html' && target.endsWith('app.html') ? metaFor(url.pathname, history, handles.all()) : null
   if (meta) return send(req, res, 200, headers, injectMeta(fs.readFileSync(target, 'utf8'), { ...meta, url: `https://app.twofaced.fun${url.pathname}` }))

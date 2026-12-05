@@ -250,8 +250,12 @@ interface PlayerData {
 }
 const side = (s: number) => (s === 1 ? 'UP' : s === 2 ? 'DOWN' : '?')
 
+const PLAYER_WINDOWS: { id: Win; label: string }[] = [{ id: '24h', label: 'Last 24h' }, { id: 'all', label: 'All time' }]
+
 export function PlayerPage({ wallet }: { wallet: string }) {
-  const { data, error } = useJson<PlayerData>(`/api/stats/player/${wallet}?window=all`)
+  const [win, setWin] = useState<Win>(() => (new URLSearchParams(window.location.search).get('w') === '24h' ? '24h' : 'all'))
+  const pick = (w: Win) => { setWin(w); window.history.replaceState(null, '', `${window.location.pathname}${w === 'all' ? '' : '?w=24h'}`) }
+  const { data, error } = useJson<PlayerData>(`/api/stats/player/${wallet}?window=${win}`)
   const name = data?.handle ? `@${data.handle}` : aliasFor(wallet)
   return (
     <section className="sp player">
@@ -265,12 +269,15 @@ export function PlayerPage({ wallet }: { wallet: string }) {
         </div>
         <Share />
       </div>
-      {!data ? <Loading error={error} /> : !data.stats ? <p className="sp-msg">No rounds for this wallet yet.</p> : <PlayerBody d={data} />}
+      <div className="seg player-seg" role="radiogroup" aria-label="Time window">
+        {PLAYER_WINDOWS.map((w) => <button key={w.id} role="radio" aria-checked={win === w.id} className={win === w.id ? 'on' : ''} onClick={() => pick(w.id)}>{w.label}</button>)}
+      </div>
+      {!data ? <Loading error={error} /> : !data.stats ? <p className="sp-msg">{win === '24h' ? 'No rounds in the last 24 hours.' : 'No rounds for this wallet yet.'}</p> : <PlayerBody d={data} win={win} />}
     </section>
   )
 }
 
-function PlayerBody({ d }: { d: PlayerData }) {
+function PlayerBody({ d, win }: { d: PlayerData; win: Win }) {
   const s = d.stats!
   const [more, setMore] = useState(false)
   const shown = more ? d.recent : d.recent.slice(0, 5)
@@ -308,6 +315,7 @@ function PlayerBody({ d }: { d: PlayerData }) {
           </dl>
         </div>
       </div>
+      {win === '24h' && <p className="sp-p">Numbers above cover the last 24 hours. Ratings and recent rounds are all-time.</p>}
       {d.rating && <p className="sp-ratings mono" title="Every call-out is a duel. Everyone starts at 1200.">Reader rating <b>{Math.round(d.rating.reader)}</b> <span className="dim">({d.rating.readerN})</span> · Poker face rating <b>{Math.round(d.rating.face)}</b> <span className="dim">({d.rating.faceN})</span></p>}
       <h3 className="sp-h3">Recent rounds</h3>
       <ul className="sp-rounds">
