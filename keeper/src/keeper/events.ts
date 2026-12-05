@@ -24,6 +24,10 @@ export function addClockSample(offsetSeconds: number) {
 export const clockOffsetSeconds = () => clockOffset;
 export const nowSec = () => Math.floor(Date.now() / 1000 + clockOffset);
 
+const listeners: ((ev: Ev) => void)[] = [];
+/** Called with every event after it is logged (the Telegram alerts hang off this). A listener can't break logging. */
+export function onEmit(f: (ev: Ev) => void) { listeners.push(f); }
+
 export function emit(type: string, fields: Record<string, unknown> = {}): Ev {
   const ev: Ev = { ts: nowSec(), iso: new Date(Date.now() + clockOffset * 1000).toISOString(), type, ...fields };
   const line = JSON.stringify(ev, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
@@ -33,6 +37,7 @@ export function emit(type: string, fields: Record<string, unknown> = {}): Ev {
   } catch (e: any) {
     console.error(`events file write failed: ${e?.message ?? e}`);
   }
+  for (const f of listeners) try { f(ev); } catch { /* never let an alert break the log */ }
   return ev;
 }
 

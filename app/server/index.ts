@@ -17,6 +17,7 @@ import zlib from 'node:zlib'
 import { diffState } from '../src/lib/feed.ts'
 import { guard, safeUrl } from './httpsafe.ts'
 import { ConnLimiter, RateLimiter, clientIp } from './limits.ts'
+import { alertFor, notifierFromEnv, watchSite } from './alerts.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
@@ -164,3 +165,18 @@ http.createServer(guard((req, res) => {
 
 // a clean exit on Railway's stop signal (needs the process started directly with node, not through npm)
 process.on('SIGTERM', () => { console.log('stop (SIGTERM)'); process.exit(0) })
+
+// Telegram alerts (same bot as the keeper; off without TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID): the web watches the
+// keeper, the keeper watches the web, and a web crash says so before Railway restarts it.
+const notifier = notifierFromEnv()
+const alert = (ev: { type: string; [k: string]: unknown }) => { const a = alertFor(ev, MARKETS.map((m) => m.name), `TWO FACED ${NETWORK}`); if (a) notifier?.notify(a) }
+if (notifier) watchSite(process.env.KEEPER_HEALTH_URL || 'https://keeper-production-30228dc7.up.railway.app/', (r) => { console.log(`keeper ${r.state} (${r.downSeconds}s)`); alert({ type: 'site', name: 'keeper', ...r }) })
+const die = async (e: unknown) => {
+  const message = String((e as Error)?.stack ?? e).slice(0, 300)
+  console.error(`crash: ${message}`)
+  alert({ type: 'crash', name: 'web app', message })
+  await notifier?.flush()
+  process.exit(1)
+}
+process.on('uncaughtException', (e) => void die(e))
+process.on('unhandledRejection', (e) => void die(e))

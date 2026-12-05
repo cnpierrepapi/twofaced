@@ -4,7 +4,9 @@
 //   - HTTP: GET /health (live) and GET /report?hours=N (summary of the event log), behind REPORT_TOKEN
 //   - optional test traffic on devnet (TRAFFIC=on)
 //
-// Env: NETWORK (devnet|mainnet), KEEPER_KEY (JSON byte array; else the local secrets file), DATA_DIR, PORT,
+//   - Telegram alerts on real trouble (alerts.ts), and a watch on the web app's health
+//
+// Env: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (alerts; off without both), WEB_HEALTH_URL, NETWORK (devnet|mainnet), KEEPER_KEY (JSON byte array; else the local secrets file), DATA_DIR, PORT,
 // REPORT_TOKEN, TRAFFIC=on + TRAFFIC_KEYS (JSON array of byte arrays; else local files), USDC_MINT (else devnet.json).
 import http from "node:http";
 import fs from "node:fs";
@@ -16,7 +18,8 @@ import {
   loadKey, poolPda, poolPermission, profilePda, readConfig, send, sleep, slotPda, u8,
 } from "../chain.js";
 import { Action, Memory, PriceView, classifyError, decideMarket, noteDone, timingFor } from "./decide.js";
-import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, readEvents, rpcKind } from "./events.js";
+import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, onEmit, readEvents, rpcKind } from "./events.js";
+import { alertFor, notifierFromEnv, watchSite } from "./alerts.js";
 import { FullSlot, Snapshot, readReveal, readSnapshot, slotView } from "./onchain.js";
 import { findAnomalies, moneyOk, summarize, voidReason } from "./watch.js";
 import { startTraffic } from "./traffic.js";
@@ -35,6 +38,17 @@ const SECRETS = `C:/Users/user/secrets/twofaced/${NETWORK}`;
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const keeper = keyFromEnvOr("KEEPER_KEY", path.join(SECRETS, "keeper.json"));
 const mint = new PublicKey(process.env.USDC_MINT || JSON.parse(fs.readFileSync(path.join(HERE, "..", "..", `${NETWORK}.json`), "utf8")).usdcMint);
+
+// ------------------------------------------------------------------ alerts
+
+const notifier = notifierFromEnv();
+if (notifier) onEmit((ev) => { const a = alertFor(ev, MARKETS.map((m) => m.name), `TWO FACED ${NETWORK}`); if (a) notifier.notify(a); });
+/** Log the crash, give the alert a few seconds to go out, then exit (Railway restarts the service). */
+async function die(message: string): Promise<never> {
+  emit("crash", { message: message.slice(0, 300) });
+  await notifier?.flush();
+  process.exit(1);
+}
 
 // ------------------------------------------------------------------ shared state
 
@@ -379,7 +393,8 @@ async function main() {
   });
   process.on("SIGTERM", () => { emit("stop", { signal: "SIGTERM" }); process.exit(0); });
   process.on("SIGINT", () => { emit("stop", { signal: "SIGINT" }); process.exit(0); });
-  process.on("unhandledRejection", (e: any) => { emit("crash", { message: `${e?.message ?? e}`.slice(0, 300) }); process.exit(1); });
+  process.on("unhandledRejection", (e: any) => void die(`${e?.message ?? e}`));
+  process.on("uncaughtException", (e: any) => void die(`${e?.message ?? e}`));
 
   for (let i = 0; ; i++) {
     try {
@@ -393,7 +408,7 @@ async function main() {
       break;
     } catch (e: any) {
       const m = `${e?.message ?? e}`;
-      if (/not the config|does not match|not found/.test(m)) { emit("crash", { message: m }); process.exit(1); }
+      if (/not the config|does not match|not found/.test(m)) await die(m);
       emit("rpc_error", { where: "startup", kind: rpcKind(m), message: m.slice(0, 160) });
       await sleep(Math.min(30_000, 2000 * (i + 1)));
     }
@@ -402,6 +417,7 @@ async function main() {
   for (let i = 0; i < 3; i++) await syncClock().catch(() => {});
   emit("clock", { offsetSeconds: Number(clockOffsetSeconds().toFixed(2)), previous: null });
   serve();
+  if (notifier) watchSite(process.env.WEB_HEALTH_URL || "https://app.twofaced.fun/healthz", (r) => emit("site", { name: "web app", ...r }));
   for (const m of MARKETS) void marketLoop(m.id);
   void watchLoop();
   if (process.env.TRAFFIC === "on") startTraffic(trafficWallets(), mint, TIMING, () => latest);
