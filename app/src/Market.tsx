@@ -4,6 +4,7 @@ import { clock, money, price } from './lib/format'
 import { rowActions, MAX_CALLS } from './lib/challenge'
 import { recordOf } from './lib/record'
 import { tableLabels } from './lib/names'
+import { Link } from './Link'
 import { Mask } from './Mask'
 import { BetPanel } from './BetPanel'
 
@@ -67,7 +68,7 @@ function Table({ r, state, me, now }: { r: RoundView; state: LiveState; me: stri
               <Mask wallet={p.wallet} size={26} />
               <div className="who">
                 <span className="line1">
-                  <span className="name">{labels[i]}</span>
+                  <Link to={{ page: 'player', wallet: p.wallet }} className="name" title="Open their record">{labels[i]}</Link>
                   {received[i].lie > 0 && <span className="accuse lie" title={`${received[i].lie} called this a lie`}>LIAR ×{received[i].lie}</span>}
                   {received[i].truth > 0 && <span className="accuse truth" title={`${received[i].truth} called this honest`}>HONEST ×{received[i].truth}</span>}
                 </span>
@@ -177,10 +178,10 @@ function Reveal({ v, state }: { v: RevealView; state: LiveState }) {
       )}
       {top.length > 0 && (
         <ul className="earners">
-          {top.map(({ p, i }) => <li key={p.wallet}><span>{labels[i]}</span><span className="mono up">+{money(p.profit)}</span></li>)}
+          {top.map(({ p, i }) => <li key={p.wallet}><Link to={{ page: 'player', wallet: p.wallet }}>{labels[i]}</Link><span className="mono up">+{money(p.profit)}</span></li>)}
         </ul>
       )}
-      <p className="dim small mono">pot {money(v.realUp + v.realDown, false)} · fee {money(v.fee)}</p>
+      <p className="dim small mono">pot {money(v.realUp + v.realDown, false)} · fee {money(v.fee)} · <Link to={{ page: 'round', slot: v.slotId, round: v.round }}>every seat, every call-out</Link></p>
     </Expander>
   )
 }
@@ -204,6 +205,7 @@ export function RevealBand({ state }: { state: LiveState }) {
         <div className="band-faces">
           <span className="k">{bluffers.length} were lying · {caught} reads landed</span>
           <div className="faces">{bluffers.slice(0, 24).map((p) => <Mask key={p.wallet} wallet={p.wallet} size={26} exposed />)}</div>
+          <Link to={{ page: 'round', slot: v.slotId, round: v.round }} className="band-link">See every seat and call-out</Link>
         </div>
       </Expander>
     </section>

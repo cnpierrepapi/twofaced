@@ -1,0 +1,34 @@
+// Sentences for the stats pages (tests in statstext.test.ts). Plain words; small samples are named, not hidden.
+import { MARKET_NAMES, RESULT } from './consts.ts'
+
+export const pct = (x: number) => `${Math.round(x * 100)}%`
+export function edgeText(x: number) {
+  const p = Math.round(x * 100)
+  return p > 0 ? `+${p}%` : `${p}%`
+}
+
+export function needText(has: number, floor: number, noun: string) {
+  return `Needs ${floor} ${noun}s. Has ${has === 0 ? 'none yet' : has}.`
+}
+
+/** The leaderboard's top line. Only names a reader if even the low end of their range beats the bar. */
+export function boardHeadline(top: { name: string; lo: number } | null) {
+  if (!top || top.lo <= 0) return 'Nobody has proven they can read the table. Yet.'
+  return `${top.name} reads this table better than luck.`
+}
+
+export function roundHeadline(r: { market: number; round: number; result: number; visibleUp: number; visibleDown: number; realUp: number; realDown: number }) {
+  const name = `${MARKET_NAMES[r.market] ?? 'Market'} round ${r.round}`
+  if (r.result !== RESULT.UP && r.result !== RESULT.DOWN) return `${name} was called off. Everyone got their stake back.`
+  const won = r.result === RESULT.UP ? 'UP' : 'DOWN'
+  if (r.visibleUp === r.visibleDown) return `${name}: ${won} won. The bar was split.`
+  const bar = r.visibleUp > r.visibleDown ? 'UP' : 'DOWN'
+  return `${name}: ${won} won. ${bar === won ? 'The bar got it right.' : `The bar said ${bar}.`}`
+}
+
+const usd = (v: number) => `$${v.toFixed(2)}`
+export function calloutLine(reader: string, target: string, saysLie: boolean, right: boolean, moved: number) {
+  const what = `${reader} called ${target} ${saysLie ? 'a liar' : 'honest'}.`
+  if (right) return `${what} Right. ${moved > 0 ? `Took ${usd(moved)}.` : 'No profit to take.'}`
+  return `${what} Wrong. ${moved > 0 ? `Paid ${usd(moved)}.` : 'Nothing to pay.'}`
+}

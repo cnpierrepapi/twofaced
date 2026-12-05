@@ -20,6 +20,7 @@ import { ConnLimiter, RateLimiter, clientIp } from './limits.ts'
 import { alertFor, notifierFromEnv, watchSite } from './alerts.ts'
 import { HistoryStore } from './history.ts'
 import { StatsApi } from './statsapi.ts'
+import { injectMeta, metaFor } from './og.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
@@ -175,7 +176,11 @@ http.createServer(guard((req, res) => {
   const page = host.startsWith('app.') || /^\/app(\/|\.html|$)/.test(url.pathname) ? 'app.html' : 'index.html'
   const target = url.pathname !== '/' && file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(DIST, page)
   if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
-  const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': target.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable' }
+  const isHtml = target.endsWith('.html')
+  const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': isHtml ? 'no-cache' : 'public, max-age=31536000, immutable' }
+  // shared player / round / board links get their own title and preview line
+  const meta = page === 'app.html' && target.endsWith('app.html') ? metaFor(url.pathname, history, handles.all()) : null
+  if (meta) return send(req, res, 200, headers, injectMeta(fs.readFileSync(target, 'utf8'), { ...meta, url: `https://app.twofaced.fun${url.pathname}` }))
   send(req, res, 200, headers, fs.readFileSync(target), target)
 })).listen(PORT, '0.0.0.0', () => console.log(`web on :${PORT} (${NETWORK})`))
 
