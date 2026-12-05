@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/keeper/main.ts",
+    "start": "node --import tsx src/keeper/main.ts",
     "test": "tsx --test src/keeper/*.test.ts",
     "setup": "tsx src/setup.ts",
     "traffic-setup": "tsx src/traffic-setup.ts"

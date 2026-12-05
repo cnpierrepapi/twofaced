@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "start": "tsx server/index.ts",
+    "start": "node --import tsx server/index.ts",
     "test": "tsx --test src/lib/*.test.ts server/*.test.ts"
   },
   "dependencies": {

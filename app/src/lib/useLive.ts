@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LiveState } from './game'
+import { applyPatch, type Patch } from './feed'
 
-/** The server's live feed, plus a clock that follows the server's (so a slow PC clock can't break countdowns). */
+/** The server's live feed (a full state, then changes), plus a clock that follows the server's (so a slow PC clock can't break countdowns). */
 export function useLive() {
   const [state, setState] = useState<LiveState | null>(null)
   const [connected, setConnected] = useState(false)
@@ -15,9 +16,9 @@ export function useLive() {
       es = new EventSource('/api/live')
       es.onopen = () => setConnected(true)
       es.onmessage = (m) => {
-        const s = JSON.parse(m.data) as LiveState
-        offset.current = s.now - Date.now() / 1000
-        setState(s)
+        const p = JSON.parse(m.data) as Patch
+        offset.current = p.now - Date.now() / 1000
+        setState((s) => applyPatch(s, p))
       }
       es.onerror = () => {
         setConnected(false)

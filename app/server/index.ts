@@ -1,5 +1,5 @@
 // TWO FACED web server (Railway `web`): serves the built app and one shared live feed.
-//   GET /api/live   server-sent events: the whole public game state once a second (one reader for every viewer)
+//   GET /api/live   server-sent events: the whole public state once, then each second only what changed (feed.ts)
 //   GET /api/state  the same state as plain JSON
 //   POST /api/handle  claim a handle: { wallet, handle, issued, signature } (signed message, see handles.ts)
 // Reads only public accounts on the rollup, without logging in (slots, prices, and pools after their reveal).
@@ -13,6 +13,8 @@ import {
 } from '../src/lib/game.ts'
 import type { ProfileView } from '../src/lib/record.ts'
 import { HandleStore } from './handles.ts'
+import zlib from 'node:zlib'
+import { diffState } from '../src/lib/feed.ts'
 
 const NETWORK = (process.env.NETWORK || 'devnet') as Network
 const PORT = Number(process.env.PORT || 8080)
@@ -80,9 +82,8 @@ async function tick() {
     for (const r of rounds) if (r.status === 'settled' || (r.status === 'free' && r.result !== 0)) await captureReveal(r).catch(() => {})
     await refreshProfiles(rounds).catch(() => {})
     const perMarket = MARKETS.map((m) => reveals.filter((x) => x.market === m.id).slice(-6)).flat()
-    state = { network: NETWORK, now: Math.floor(Date.now() / 1000), rounds, prices, reveals: perMarket.sort((a, b) => b.settledAt - a.settledAt), profiles, handles: handles.all() }
+    publish({ network: NETWORK, now: Math.floor(Date.now() / 1000), rounds, prices, reveals: perMarket.sort((a, b) => b.settledAt - a.settledAt), profiles, handles: handles.all() })
     failures = 0
-    broadcast()
   } catch (e: any) {
     if (++failures % 10 === 1) console.error(`read failed (${failures}): ${`${e?.message ?? e}`.slice(0, 160)}`)
   }
@@ -93,9 +94,22 @@ void tick()
 // ------------------------------------------------------------------ HTTP
 
 const clients = new Set<http.ServerResponse>()
-function broadcast() {
-  const msg = `data: ${JSON.stringify(state)}\n\n`
+/** Swap in the new state and send every browser only what changed. */
+function publish(next: LiveState) {
+  const msg = `data: ${JSON.stringify(diffState(state, next))}\n\n`
+  state = next
   for (const c of clients) c.write(msg)
+}
+
+/** gzip when the browser accepts it (text only); built files are compressed once and kept. */
+const gzCache = new Map<string, Buffer>()
+function send(req: http.IncomingMessage, res: http.ServerResponse, status: number, headers: Record<string, string>, body: Buffer | string, cacheKey?: string) {
+  const ok = /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) && /json|javascript|css|html|svg/.test(headers['content-type'] ?? '')
+  if (!ok) { res.writeHead(status, headers); res.end(body); return }
+  let gz = cacheKey ? gzCache.get(cacheKey) : undefined
+  if (!gz) { gz = zlib.gzipSync(body, { level: 6 }); if (cacheKey) gzCache.set(cacheKey, gz) }
+  res.writeHead(status, { ...headers, 'content-encoding': 'gzip', vary: 'accept-encoding' })
+  res.end(gz)
 }
 
 const MIME: Record<string, string> = {
@@ -107,14 +121,13 @@ http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x')
   if (url.pathname === '/api/live') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'access-control-allow-origin': '*' })
-    res.write(`data: ${JSON.stringify(state)}\n\n`)
+    res.write(`data: ${JSON.stringify(diffState(null, state))}\n\n`)
     clients.add(res)
     req.on('close', () => clients.delete(res))
     return
   }
   if (url.pathname === '/api/state') {
-    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' })
-    return res.end(JSON.stringify(state))
+    return send(req, res, 200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, JSON.stringify(state))
   }
   if (url.pathname === '/api/handle' && req.method === 'POST') {
     let body = ''
@@ -122,7 +135,7 @@ http.createServer((req, res) => {
     req.on('end', () => {
       let result
       try { result = handles.claim(JSON.parse(body), Math.floor(Date.now() / 1000)) } catch { result = { ok: false, error: 'Something was missing. Try again.' } }
-      if (result.ok) { state = { ...state, handles: handles.all() }; broadcast() }
+      if (result.ok) publish({ ...state, handles: handles.all() })
       res.writeHead(result.ok ? 200 : 400, { 'content-type': 'application/json' })
       res.end(JSON.stringify(result))
     })
@@ -133,6 +146,9 @@ http.createServer((req, res) => {
   const file = path.join(DIST, path.normalize(url.pathname).replace(/^([/\\])+/, ''))
   const target = file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(DIST, 'index.html')
   if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
-  res.writeHead(200, { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': target.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable' })
-  fs.createReadStream(target).pipe(res)
+  const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': target.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable' }
+  send(req, res, 200, headers, fs.readFileSync(target), target)
 }).listen(PORT, '0.0.0.0', () => console.log(`web on :${PORT} (${NETWORK})`))
+
+// a clean exit on Railway's stop signal (needs the process started directly with node, not through npm)
+process.on('SIGTERM', () => { console.log('stop (SIGTERM)'); process.exit(0) })
