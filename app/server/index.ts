@@ -15,6 +15,11 @@ import type { ProfileView } from '../src/lib/record.ts'
 import { HandleStore } from './handles.ts'
 import zlib from 'node:zlib'
 import { diffState } from '../src/lib/feed.ts'
+import { guard, safeUrl } from './httpsafe.ts'
+import { ConnLimiter, RateLimiter, clientIp } from './limits.ts'
+
+const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
+const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
 
 const NETWORK = (process.env.NETWORK || 'devnet') as Network
 const PORT = Number(process.env.PORT || 8080)
@@ -117,9 +122,12 @@ const MIME: Record<string, string> = {
   '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.webp': 'image/webp',
 }
 
-http.createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://x')
+http.createServer(guard((req, res) => {
+  const url = safeUrl(req.url)!
+  const ip = clientIp(req.headers, req.socket.remoteAddress)
   if (url.pathname === '/api/live') {
+    if (!feedSeats.acquire(ip)) { res.writeHead(429, { 'content-type': 'text/plain', 'retry-after': '30' }); return res.end('too many live connections') }
+    req.on('close', () => feedSeats.release(ip))
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'access-control-allow-origin': '*' })
     res.write(`data: ${JSON.stringify(diffState(null, state))}\n\n`)
     clients.add(res)
@@ -130,6 +138,7 @@ http.createServer((req, res) => {
     return send(req, res, 200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, JSON.stringify(state))
   }
   if (url.pathname === '/api/handle' && req.method === 'POST') {
+    if (!claimRate.allow(ip)) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' }); return res.end(JSON.stringify({ ok: false, error: 'Too many tries. Wait a minute.' })) }
     let body = ''
     req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy() })
     req.on('end', () => {
@@ -148,7 +157,7 @@ http.createServer((req, res) => {
   if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
   const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': target.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable' }
   send(req, res, 200, headers, fs.readFileSync(target), target)
-}).listen(PORT, '0.0.0.0', () => console.log(`web on :${PORT} (${NETWORK})`))
+})).listen(PORT, '0.0.0.0', () => console.log(`web on :${PORT} (${NETWORK})`))
 
 // a clean exit on Railway's stop signal (needs the process started directly with node, not through npm)
 process.on('SIGTERM', () => { console.log('stop (SIGTERM)'); process.exit(0) })

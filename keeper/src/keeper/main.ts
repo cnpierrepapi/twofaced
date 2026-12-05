@@ -20,6 +20,8 @@ import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, 
 import { FullSlot, Snapshot, readReveal, readSnapshot, slotView } from "./onchain.js";
 import { findAnomalies, moneyOk, summarize, voidReason } from "./watch.js";
 import { startTraffic } from "./traffic.js";
+import { guard, safeUrl } from "./httpsafe.js";
+import { tokenOk } from "./token.js";
 
 const VERSION = "keeper-1";
 const TICK_MS = 2000;
@@ -318,14 +320,14 @@ function serve() {
   const token = process.env.REPORT_TOKEN;
   const port = Number(process.env.PORT || 8080);
   const host = token ? "0.0.0.0" : "127.0.0.1"; // no token = local only
-  http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://x");
+  http.createServer(guard((req, res) => {
+    const url = safeUrl(req.url)!;
     const send_ = (code: number, body: unknown) => {
       res.writeHead(code, { "content-type": "application/json" });
       res.end(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
     };
     if (url.pathname === "/") return send_(200, { ok: true });
-    if (token && req.headers["x-report-token"] !== token && url.searchParams.get("token") !== token) return send_(401, { error: "token" });
+    if (token && !tokenOk(token, req.headers["x-report-token"]) && !tokenOk(token, url.searchParams.get("token"))) return send_(401, { error: "token" });
     const now = nowSec();
     if (url.pathname === "/health") {
       return send_(200, {
@@ -353,7 +355,7 @@ function serve() {
       return send_(200, readEvents(now - minutes * 60).filter((e) => !type || e.type === type));
     }
     send_(404, { error: "not found" });
-  }).listen(port, host, () => emit("http", { port, host, tokenRequired: !!token }));
+  })).listen(port, host, () => emit("http", { port, host, tokenRequired: !!token }));
 }
 
 // ------------------------------------------------------------------ start
