@@ -131,3 +131,25 @@ test("report verdict is clean when nothing went wrong", () => {
   ];
   assert.equal(summarize(ev, T, T + 3600).verdict, "clean");
 });
+
+test("seat detail: every seat's call, real side, stake, payout and call-outs, in dollars, from the decoded accounts", async () => {
+  const { seatDetail } = await import("./watch.js");
+  const bn = (x: number) => ({ toString: () => String(x) }); // anchor decodes u64 as BN-like
+  const roster = [
+    { player: { toBase58: () => "A" }, call: 1, challenge_count: 1, challenges: [{ target: 1, says_lie: 1 }, { target: 0, says_lie: 0 }] },
+    { player: { toBase58: () => "B" }, call: 1, challenge_count: 0, challenges: [] },
+    { player: { toBase58: () => "unused" }, call: 0, challenge_count: 0, challenges: [] },
+  ];
+  const pool = {
+    real_side: [1, 2, 0], amount: [bn(10_000_000), bn(20_500_000), bn(0)], final_payout: [bn(29_100_000), bn(0), bn(0)],
+    challenge_right: [[1, 0, 0], [0, 0, 0]], challenge_moved: [[bn(1_250_000), bn(0), bn(0)], [bn(0), bn(0), bn(0)]],
+  };
+  const raw = { visible_up: bn(30_500_000), visible_down: bn(0), real_up: bn(10_000_000), real_down: bn(20_500_000) };
+  assert.deepEqual(seatDetail({ ...raw, roster }, pool, 2), {
+    visibleUp: 30.5, visibleDown: 0, realUp: 10, realDown: 20.5,
+    seats: [
+      { wallet: "A", call: 1, realSide: 1, amount: 10, payout: 29.1, challenges: [{ target: 1, saysLie: true, right: true, moved: 1.25 }] },
+      { wallet: "B", call: 1, realSide: 2, amount: 20.5, payout: 0, challenges: [] },
+    ],
+  });
+});

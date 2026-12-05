@@ -1,0 +1,108 @@
+// The public stats API over the history store (tests in statsapi.test.ts).
+//   GET /api/stats/leaderboard?window=24h|7d|all     readers, poker faces, bluffers, bettors + the no-skill baseline
+//   GET /api/stats/player/<wallet>?window=...         one player's numbers, ratings and recent rounds
+//   GET /api/stats/round/<slot>/<round>               one round's full reveal
+//   GET /api/stats/markets?window=...                 honesty, bluff gap, calls vs money, honesty by hour
+//   GET /api/export/{rounds,bets,challenges}.{csv,json}?since=<unix seconds>
+// Results are cached for 30 s, and cleared whenever a new round comes in.
+import { FLOORS, inWindow, leaderboards, marketStats, playerStats, ratings, type Dataset, type Rating } from '../src/lib/stats.ts'
+import type { HistoryStore } from './history.ts'
+
+export interface Reply { status: number; type: string; body: string }
+const WINDOWS: Record<string, number> = { '24h': 86_400, '7d': 7 * 86_400, all: 0 }
+const WALLET = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+const TTL_MS = 30_000
+
+const ok = (body: unknown): Reply => ({ status: 200, type: 'application/json', body: JSON.stringify(body) })
+const err = (status: number, error: string): Reply => ({ status, type: 'application/json', body: JSON.stringify({ error }) })
+
+function csv(rows: Record<string, unknown>[], columns: string[]): string {
+  const cell = (v: unknown) => { const s = v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? '1' : '0') : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
+  return [columns.join(','), ...rows.map((r) => columns.map((c) => cell(r[c])).join(','))].join('\n') + '\n'
+}
+const COLUMNS = {
+  rounds: ['key', 'slotId', 'market', 'round', 'result', 'settledAt', 'lockPrice', 'closePrice', 'visibleUp', 'visibleDown', 'realUp', 'realDown', 'fee', 'players'],
+  bets: ['key', 'settledAt', 'market', 'result', 'seat', 'wallet', 'call', 'realSide', 'amount', 'payout'],
+  challenges: ['key', 'settledAt', 'market', 'readerSeat', 'idx', 'targetSeat', 'reader', 'target', 'saysLie', 'right', 'moved'],
+} as const
+
+export class StatsApi {
+  private cache = new Map<string, { at: number; reply: Reply }>()
+  private allRatings: Record<string, Rating> | null = null
+  constructor(private store: HistoryStore, private handles: () => Record<string, string>, private now = () => Math.floor(Date.now() / 1000)) {}
+
+  /** A new round came in: drop cached answers. */
+  invalidate() { this.cache.clear(); this.allRatings = null }
+
+  handle(url: URL): Reply | null {
+    const p = url.pathname
+    if (!p.startsWith('/api/stats/') && !p.startsWith('/api/export/')) return null
+    const key = p + url.search
+    const hit = this.cache.get(key)
+    if (hit && Date.now() - hit.at < TTL_MS) return hit.reply
+    const reply = this.route(url)
+    if (reply.status === 200) {
+      if (this.cache.size > 500) this.cache.clear()
+      this.cache.set(key, { at: Date.now(), reply })
+    }
+    return reply
+  }
+
+  private ratings() { return (this.allRatings ??= ratings(this.store.dataset().challenges)) }
+
+  private windowed(url: URL): { name: string; data: Dataset } | null {
+    const name = url.searchParams.get('window') ?? 'all'
+    if (!(name in WINDOWS)) return null
+    const all = this.store.dataset()
+    return { name, data: WINDOWS[name] ? inWindow(all, this.now() - WINDOWS[name]) : all }
+  }
+
+  private route(url: URL): Reply {
+    const parts = url.pathname.split('/').filter(Boolean) // api, stats|export, ...
+    if (parts[1] === 'export') return this.export(parts[2] ?? '', url)
+    const what = parts[2]
+    if (what === 'leaderboard') {
+      const w = this.windowed(url)
+      if (!w) return err(400, 'window must be 24h, 7d or all')
+      return ok({ window: w.name, floors: FLOORS, updatedAt: this.now(), ...leaderboards(w.data, 20, FLOORS, this.ratings()), handles: this.handles() })
+    }
+    if (what === 'markets') {
+      const w = this.windowed(url)
+      if (!w) return err(400, 'window must be 24h, 7d or all')
+      return ok({ window: w.name, markets: marketStats(w.data) })
+    }
+    if (what === 'player') {
+      const wallet = parts[3] ?? ''
+      if (!WALLET.test(wallet)) return err(400, 'not a wallet address')
+      const w = this.windowed(url)
+      if (!w) return err(400, 'window must be 24h, 7d or all')
+      const { baseline, players } = playerStats(w.data)
+      const recent = this.store.playerRounds(wallet, 30).map((b) => ({
+        ...b, face: b.call === b.realSide ? 'honest' : 'bluff', won: b.realSide === b.result, profit: Math.round((b.payout - b.amount) * 1e6) / 1e6,
+      }))
+      return ok({ wallet, handle: this.handles()[wallet] ?? null, window: w.name, floors: FLOORS, baseline, stats: players[wallet] ?? null, rating: this.ratings()[wallet] ?? null, recent })
+    }
+    if (what === 'round') {
+      const slot = Number(parts[3]), round = Number(parts[4])
+      if (!Number.isInteger(slot) || !Number.isInteger(round) || slot < 0 || round < 0) return err(400, 'round must be /round/<slot>/<round>')
+      const reveal = this.store.round(slot, round)
+      if (!reveal) return err(404, 'no such round (yet)')
+      const vis = reveal.visibleUp + reveal.visibleDown, real = reveal.realUp + reveal.realDown
+      const bluffGap = vis > 0 && real > 0 ? Math.abs(reveal.visibleUp / vis - reveal.realUp / real) : 0
+      const names = this.handles()
+      return ok({ reveal, bluffGap, handles: Object.fromEntries(reveal.players.filter((p) => names[p.wallet]).map((p) => [p.wallet, names[p.wallet]])) })
+    }
+    return err(404, 'not found')
+  }
+
+  private export(file: string, url: URL): Reply {
+    const m = /^(rounds|bets|challenges)\.(csv|json)$/.exec(file)
+    if (!m) return err(404, 'exports: rounds, bets or challenges, as .csv or .json')
+    const since = Number(url.searchParams.get('since') ?? 0)
+    if (!Number.isFinite(since) || since < 0) return err(400, 'since must be a unix time in seconds')
+    const table = m[1] as keyof typeof COLUMNS
+    const rows = (this.store.dataset()[table] as unknown as Record<string, unknown>[]).filter((r) => (r.settledAt as number) >= since)
+    if (m[2] === 'json') return ok(rows)
+    return { status: 200, type: 'text/csv; charset=utf-8', body: csv(rows, [...COLUMNS[table]]) }
+  }
+}

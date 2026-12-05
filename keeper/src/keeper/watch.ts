@@ -173,3 +173,25 @@ export function summarize(events: Ev[], since: number, until: number) {
     traffic,
   };
 }
+
+// ------------------------------------------------------------------ seat detail for round_result
+
+const usd6 = (x: any) => Number(String(x ?? 0)) / 1e6;
+
+/** Every seat of a settled round, in dollars, so the event log alone can rebuild the round's history (the web reads
+ * the same thing from the public pool, but only while the pool stays public). */
+export function seatDetail(raw: any, pool: any, count: number) {
+  return {
+    visibleUp: usd6(raw.visible_up), visibleDown: usd6(raw.visible_down), realUp: usd6(raw.real_up), realDown: usd6(raw.real_down),
+    seats: (raw.roster as any[]).slice(0, count).map((e, k) => ({
+      wallet: e.player.toBase58(),
+      call: e.call,
+      realSide: pool.real_side[k],
+      amount: usd6(pool.amount[k]),
+      payout: usd6(pool.final_payout[k]),
+      challenges: (e.challenges as any[]).slice(0, e.challenge_count).map((c, j) => ({
+        target: c.target, saysLie: c.says_lie === 1, right: pool.challenge_right[k][j] === 1, moved: usd6(pool.challenge_moved[k][j]),
+      })),
+    })),
+  };
+}

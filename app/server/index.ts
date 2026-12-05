@@ -18,9 +18,13 @@ import { diffState } from '../src/lib/feed.ts'
 import { guard, safeUrl } from './httpsafe.ts'
 import { ConnLimiter, RateLimiter, clientIp } from './limits.ts'
 import { alertFor, notifierFromEnv, watchSite } from './alerts.ts'
+import { HistoryStore } from './history.ts'
+import { StatsApi } from './statsapi.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
+const statsRate = new RateLimiter(120, 60_000) // stats pages per visitor per minute
+const exportRate = new RateLimiter(20, 60_000) // data exports per visitor per minute
 
 const NETWORK = (process.env.NETWORK || 'devnet') as Network
 const PORT = Number(process.env.PORT || 8080)
@@ -30,6 +34,11 @@ const tee = new Connection(ENDPOINTS[NETWORK].tee, 'confirmed')
 fs.mkdirSync(DATA_DIR, { recursive: true })
 const REVEALS_FILE = path.join(DATA_DIR, 'reveals.jsonl')
 const handles = new HandleStore(path.join(DATA_DIR, 'handles.json'))
+// every revealed round, for the stats pages and exports (rebuilt from reveals.jsonl if the database is new)
+const history = new HistoryStore(path.join(DATA_DIR, 'history.db'))
+const imported = history.importJsonl(REVEALS_FILE)
+const stats = new StatsApi(history, () => handles.all())
+console.log(`history: ${history.dataset().rounds.length} rounds (${imported} new from reveals.jsonl)`)
 
 // ------------------------------------------------------------------ the live state
 
@@ -54,6 +63,7 @@ async function captureReveal(r: RoundView) {
   reveals.push(v)
   if (reveals.length > 300) reveals = reveals.slice(-300)
   fs.appendFileSync(REVEALS_FILE, JSON.stringify(v) + '\n')
+  try { if (history.ingest(v)) stats.invalidate() } catch (e: any) { console.error(`history ingest failed: ${e?.message ?? e}`) }
 }
 
 // track records of everyone at an open or running table, refreshed every 30 s (100 accounts per read)
@@ -150,6 +160,12 @@ http.createServer(guard((req, res) => {
       res.end(JSON.stringify(result))
     })
     return
+  }
+  if (url.pathname.startsWith('/api/stats/') || url.pathname.startsWith('/api/export/')) {
+    const limiter = url.pathname.startsWith('/api/export/') ? exportRate : statsRate
+    if (!limiter.allow(ip)) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' }); return res.end(JSON.stringify({ error: 'Too many requests. Wait a minute.' })) }
+    const r = stats.handle(url)!
+    return send(req, res, r.status, { 'content-type': r.type, 'cache-control': r.status === 200 ? 'public, max-age=30' : 'no-store', 'access-control-allow-origin': '*' }, r.body)
   }
   if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok') }
   // the built app, with every unknown path falling back to index.html

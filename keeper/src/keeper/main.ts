@@ -21,12 +21,12 @@ import { Action, Memory, PriceView, classifyError, decideMarket, noteDone, timin
 import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, onEmit, readEvents, rpcKind } from "./events.js";
 import { alertFor, notifierFromEnv, watchSite } from "./alerts.js";
 import { FullSlot, Snapshot, readReveal, readSnapshot, slotView } from "./onchain.js";
-import { findAnomalies, moneyOk, summarize, voidReason } from "./watch.js";
+import { findAnomalies, moneyOk, seatDetail, summarize, voidReason } from "./watch.js";
 import { startTraffic } from "./traffic.js";
 import { guard, safeUrl } from "./httpsafe.js";
 import { tokenOk } from "./token.js";
 
-const VERSION = "keeper-1";
+const VERSION = "keeper-2";
 const TICK_MS = 2000;
 const WATCH_MS = 60_000;
 const KEEPER_CU = 400_000; // rollup transactions are free; settle of a full round needs ~185k
@@ -225,6 +225,7 @@ async function recordReveal(s: FullSlot) {
           pot: usd(r.reveal.realUp + r.reveal.realDown), fee: usd(r.reveal.fee), dust: usd(r.reveal.dust),
           lockPrice: r.reveal.lockPrice, closePrice: r.reveal.closePrice,
           moneyOk: moneyOk(r.reveal),
+          detail: seatDetail(r.slot.raw, r.pool, r.slot.playerCount),
         });
         if (!moneyOk(r.reveal)) emitOnce(`money:${s.slotId}:${r.slot.roundNumber}`, "anomaly", { code: "money_mismatch", market: s.market, slotId: s.slotId, round: r.slot.roundNumber, detail: "payouts + fee + dust != pot" });
         return;
