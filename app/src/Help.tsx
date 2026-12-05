@@ -7,12 +7,21 @@ const store = () => (typeof window === 'undefined' ? undefined : window.localSto
 export function Help() {
   const [open, setOpen] = useState(() => shouldShowGuide(store()))
   const button = useRef<HTMLButtonElement>(null)
-  const closeBtn = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <button ref={button} className="help-btn" aria-label="Help" aria-haspopup="dialog" onClick={() => setOpen(true)}>?</button>
+      {open && <Guide onClose={() => { setOpen(false); button.current?.focus() }} />}
+    </>
+  )
+}
 
+/** The how-to-play dialog on its own (the landing page opens it from its own button). */
+export function Guide({ onClose }: { onClose: () => void }) {
+  const closeBtn = useRef<HTMLButtonElement>(null)
+  const open = true
   const close = () => {
-    setOpen(false)
     markGuideSeen(store())
-    button.current?.focus()
+    onClose()
   }
 
   useEffect(() => {
@@ -25,7 +34,6 @@ export function Help() {
 
   return (
     <>
-      <button ref={button} className="help-btn" aria-label="Help" aria-haspopup="dialog" onClick={() => setOpen(true)}>?</button>
       {open && (
         <div className="scrim" onClick={close}>
           <div className="guide" role="dialog" aria-modal="true" aria-label="How to play" onClick={(e) => e.stopPropagation()}>

@@ -26,9 +26,7 @@ export const MARKETS = [
 export const SLOT_IDS = Array.from({ length: MARKETS.length * SLOTS_PER_MARKET }, (_, i) => i)
 export const PRICE_EXPONENT = -8
 export const USDC_DECIMALS = 6
-export const SIDE_UP = 1
-export const SIDE_DOWN = 2
-export const RESULT = { NONE: 0, UP: 1, DOWN: 2, VOID: 3 } as const
+export { SIDE_UP, SIDE_DOWN, RESULT } from './consts.ts'
 
 const u16 = (v: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b }
 const pda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0]

@@ -6,7 +6,7 @@ Exit code 0 = all pass.
 import sys
 from playwright.sync_api import sync_playwright
 
-URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:5173/"
+URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:5173/app.html"
 fails = []
 
 

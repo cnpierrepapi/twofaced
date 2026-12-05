@@ -153,7 +153,10 @@ http.createServer(guard((req, res) => {
   if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok') }
   // the built app, with every unknown path falling back to index.html
   const file = path.join(DIST, path.normalize(url.pathname).replace(/^([/\\])+/, ''))
-  const target = file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(DIST, 'index.html')
+  // app.twofaced.fun (and /app paths anywhere) get the app; every other host gets the landing page
+  const host = String(req.headers.host ?? '').toLowerCase()
+  const page = host.startsWith('app.') || /^\/app(\/|\.html|$)/.test(url.pathname) ? 'app.html' : 'index.html'
+  const target = url.pathname !== '/' && file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(DIST, page)
   if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
   const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': target.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable' }
   send(req, res, 200, headers, fs.readFileSync(target), target)
