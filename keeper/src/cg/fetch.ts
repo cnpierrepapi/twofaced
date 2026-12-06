@@ -1,0 +1,64 @@
+// The keeper's CoinGecko reads, each returning the number it reports AND the snapshot that proves it
+// (snapshot.ts seals and saves it; the sha256 goes on chain). Pure counting lives in census/crown/race.ts.
+import type { CgClient } from "./client.js";
+import { BIRTHS_QUERY, CLUB_QUERY, PAGE_CONCURRENCY, censusWindow, clubAgeBand, clubCount, trimPage, type PageFetcher } from "./census.js";
+import { TRENDING_PATH, TRENDING_QUERY, poolAddress, trendingTop } from "./crown.js";
+import { CATEGORIES_PATH, raceCaps } from "./race.js";
+import { CROWN_TOP_N, RACE_CATEGORIES } from "./markets.js";
+import type { Snapshot } from "./snapshot.js";
+
+export const MEGAFILTER_PATH = "/onchain/pools/megafilter";
+const iso = (unix: number) => new Date(unix * 1000).toISOString();
+
+export function megafilterPages(client: CgClient, query: Record<string, string | number>): PageFetcher {
+  return (page) => client.get(MEGAFILTER_PATH, { ...query, page });
+}
+
+type Partial_ = Omit<Snapshot, "market" | "step" | "table">;
+
+/** New Solana pools created in [start, end). */
+export async function readBirths(client: CgClient, start: number, end: number, maxPages?: number): Promise<{ count: number; snap: Partial_ }> {
+  const takenAt = new Date().toISOString();
+  const r = await censusWindow(megafilterPages(client, BIRTHS_QUERY), start, end, { maxPages, concurrency: PAGE_CONCURRENCY });
+  return {
+    count: r.count,
+    snap: {
+      takenAt, query: { path: MEGAFILTER_PATH, params: { ...BIRTHS_QUERY }, window: { start: iso(start), end: iso(end) } },
+      responses: r.raw.map(trimPage), result: { count: r.count, pagesRead: r.pagesRead, trimmed: "pages keep the fields the count reads" },
+    },
+  };
+}
+
+/** $100 club: pools created in [classStart, classEnd) with $100+ volume in the last hour, read now. */
+export async function readClub(client: CgClient, classStart: number, classEnd: number): Promise<{ count: number; snap: Partial_ }> {
+  const takenAt = new Date().toISOString();
+  const query = { ...CLUB_QUERY, ...clubAgeBand(classStart, classEnd, Math.floor(Date.now() / 1000)) };
+  const r = await clubCount(megafilterPages(client, query), classStart, classEnd, { concurrency: PAGE_CONCURRENCY });
+  return {
+    count: r.count,
+    snap: {
+      takenAt, query: { path: MEGAFILTER_PATH, params: query, window: { start: iso(classStart), end: iso(classEnd) } },
+      responses: r.raw.map(trimPage),
+      result: { count: r.count, pools: r.pools.map((p) => p.id), pagesRead: r.pagesRead, trimmed: "pages keep the fields the count reads" },
+    },
+  };
+}
+
+/** The trending top 3 (Solana, 5 minutes): ids, and their addresses for the program. */
+export async function readCrown(client: CgClient): Promise<{ top: string[]; addresses: string[]; snap: Partial_ }> {
+  const takenAt = new Date().toISOString();
+  const body = await client.get(TRENDING_PATH, { ...TRENDING_QUERY });
+  const top = trendingTop(body, CROWN_TOP_N);
+  const addresses = top.map(poolAddress);
+  return { top, addresses, snap: { takenAt, query: { path: TRENDING_PATH, params: { ...TRENDING_QUERY } }, responses: [body], result: { top } } };
+}
+
+/** Both race categories' market caps (whole USD). */
+export async function readRace(client: CgClient): Promise<{ a: number; b: number; snap: Partial_ }> {
+  const takenAt = new Date().toISOString();
+  const body = await client.get(CATEGORIES_PATH);
+  const { a, b } = raceCaps(body);
+  // only the two race categories go in the snapshot (the full list is ~400 KB); the rest can't change the result
+  const kept = (body as any[]).filter((c) => (RACE_CATEGORIES as readonly string[]).includes(c?.id));
+  return { a, b, snap: { takenAt, query: { path: CATEGORIES_PATH, params: {} }, responses: [kept], result: { a, b, categories: [...RACE_CATEGORIES] } } };
+}

@@ -1,0 +1,285 @@
+{
+ "source": "onchain/networks/solana/trending_pools (5 Dec 2026), trimmed",
+ "data": [
+  {
+   "id": "solana_6e3jZLtf4tQbWZm3f7A66jF8tfZn6MRQVrbDFgcNWarA",
+   "type": "pool",
+   "attributes": {
+    "name": "PAID / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_GakDvwPnKfscqmvxShtqMUnNfxXRkHk7U88BEjsqz2w6",
+   "type": "pool",
+   "attributes": {
+    "name": "UNKN / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "meteora-damm-v2"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF",
+   "type": "pool",
+   "attributes": {
+    "name": "WETH / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "orca"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_2TAgfogn8JRwwTnsGKUa6WUT5Xdv1iMEzfEDMor68X9C",
+   "type": "pool",
+   "attributes": {
+    "name": "ZEC / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "orca"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_hSYPiehruupYbHk9usxZWG8iZwk566qu5ePmVrknw3W",
+   "type": "pool",
+   "attributes": {
+    "name": "QXM / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_9MP131fa3jir94azmVHZdwQww2Ma9aLtzQUG6CJdV6TZ",
+   "type": "pool",
+   "attributes": {
+    "name": "BULLEN / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_BW6QDjTJVoAZ54niFH7Wr7fcKBWcx6VHpmESXJ8FguUp",
+   "type": "pool",
+   "attributes": {
+    "name": "QI / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_3ndjN1nJVUKGrJBc1hhVpER6kWTZKHdyDrPyCJyX3CXK",
+   "type": "pool",
+   "attributes": {
+    "name": "KMNO / USDC"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "orca"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_2AXXcN6oN9bBT5owwmTH53C7QHUXvhLeu718Kqt8rvY2",
+   "type": "pool",
+   "attributes": {
+    "name": "RAY / SOL 0.05%"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "raydium-clmm"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_GTHKH8s82ZR8GTSFZ1dUu6wfdxhy59wpMShxzG5zjiPm",
+   "type": "pool",
+   "attributes": {
+    "name": "ZEC / USDC"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "orca"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_4hjoVvY5Sg9xbd3P3jGGWm6SUDLNhRxpZ9bxBPzqxTjf",
+   "type": "pool",
+   "attributes": {
+    "name": "QRL / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_GH32F8dc9rwu5mSq5poKUvrmFkuWupJdNpmaXZRDaWKj",
+   "type": "pool",
+   "attributes": {
+    "name": "QRL / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+   "type": "pool",
+   "attributes": {
+    "name": "JOB / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_4oTyGEUKdApkmvHCdoEHYjTG3qxH1jnir8nWcBZU1DJF",
+   "type": "pool",
+   "attributes": {
+    "name": "VAULT / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_3C5YE97HADPDxZehYq9Cis8AXr9aNyrUsczKzE1nDbW9",
+   "type": "pool",
+   "attributes": {
+    "name": "TRUMP / USDC"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "meteora"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_4p7B29rZvjvCVbzjUSZDJJiMdWe6ywu8JhoduXgygn7m",
+   "type": "pool",
+   "attributes": {
+    "name": "QAURA / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_BX7eF99j192S1vj8RtuDXdpQEshJRebGNtja3m48FL8U",
+   "type": "pool",
+   "attributes": {
+    "name": "QLEP / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_Az7PVnR4J42VxSrw65tYkAxJdFCf6MbJS22BZi6g6xRq",
+   "type": "pool",
+   "attributes": {
+    "name": "Blep / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_5MGvNj9RNKNmzwp1LtZuQkZonEYtKJ3JuiyNQEUU2DsF",
+   "type": "pool",
+   "attributes": {
+    "name": "MCDx / USDC"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "raydium-clmm"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+   "type": "pool",
+   "attributes": {
+    "name": "CLAUDIA / SOL"
+   },
+   "relationships": {
+    "dex": {
+     "data": {
+      "id": "pumpswap"
+     }
+    }
+   }
+  }
+ ]
+}

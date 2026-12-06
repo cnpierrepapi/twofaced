@@ -1,0 +1,80 @@
+// CoinGecko Pro API client for the keeper. The key comes from the CG_API_KEY variable (Railway) or, locally, line 70
+// of Documents/env.txt; it only ever goes in the request header, never in a URL, a log line or an error.
+// Rate limits (429) and server errors (5xx) are retried with backoff; anything else (a refused key, a bad request)
+// fails at once. Every attempt is counted per UTC day so the watcher can see the plan's budget.
+import fs from "node:fs";
+
+export const CG_BASE = "https://pro-api.coingecko.com/api/v3";
+
+type FetchLike = (url: string, init: { headers: Record<string, string>; signal?: AbortSignal }) => Promise<{
+  ok: boolean; status: number; json(): Promise<any>; text(): Promise<string>;
+}>;
+
+export interface CgClientOptions {
+  fetchImpl?: FetchLike;
+  sleep?: (ms: number) => Promise<void>;
+  /** retries after the first try (rate limits / server errors only) */
+  maxRetries?: number;
+  timeoutMs?: number;
+}
+
+export class CgClient {
+  private fetchImpl: FetchLike;
+  private sleep: (ms: number) => Promise<void>;
+  private maxRetries: number;
+  private timeoutMs: number;
+  private day = "";
+  private count = 0;
+
+  constructor(private key: string, opts: CgClientOptions = {}) {
+    if (!key) throw new Error("no CoinGecko key");
+    this.fetchImpl = opts.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
+    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.maxRetries = opts.maxRetries ?? 4;
+    this.timeoutMs = opts.timeoutMs ?? 30_000;
+  }
+
+  /** Attempts sent today (UTC), retries included. */
+  callsToday(): number {
+    return this.day === new Date().toISOString().slice(0, 10) ? this.count : 0;
+  }
+
+  private tick() {
+    const d = new Date().toISOString().slice(0, 10);
+    if (d !== this.day) { this.day = d; this.count = 0; }
+    this.count++;
+  }
+
+  async get(pathname: string, params: Record<string, string | number> = {}): Promise<any> {
+    const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+    const url = `${CG_BASE}${pathname}${q ? `?${q}` : ""}`;
+    let last = 0;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      this.tick();
+      let status = 0;
+      try {
+        const signal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(this.timeoutMs) : undefined;
+        const res = await this.fetchImpl(url, { headers: { "x-cg-pro-api-key": this.key, accept: "application/json" }, signal });
+        status = res.status;
+        if (res.ok) return await res.json();
+      } catch {
+        status = 0; // network trouble or timeout: retried like a server error
+      }
+      last = status;
+      const retryable = status === 0 || status === 429 || status >= 500;
+      if (!retryable) throw new Error(`CoinGecko ${pathname}: HTTP ${status}`);
+      if (attempt < this.maxRetries) await this.sleep(Math.min(30_000, 1000 * 2 ** attempt));
+    }
+    throw new Error(`CoinGecko ${pathname}: HTTP ${last} after ${this.maxRetries + 1} tries`);
+  }
+}
+
+/** The key from CG_API_KEY, else from line 70 of the local env.txt (never printed). */
+export function cgKeyFromEnv(envFile = "C:/Users/user/Documents/env.txt"): string {
+  const k = process.env.CG_API_KEY;
+  if (k) return k.trim();
+  const lines = fs.readFileSync(envFile, "utf8").split(/\r?\n/);
+  const m = (lines[69] ?? "").match(/CG-[A-Za-z0-9]{10,}/);
+  if (!m) throw new Error("no CoinGecko key (set CG_API_KEY)");
+  return m[0];
+}

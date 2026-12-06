@@ -1,0 +1,97 @@
+[
+ {
+  "id": "layer-1",
+  "name": "Layer 1 (L1)",
+  "market_cap": 1269123954077.1675,
+  "market_cap_change_24h": -11.442575401205266,
+  "content": "Layer 1 serves as the primary and autonomous chain on which transactions are directly executed and confirmed, as well as providing the essential infrastructure for the blockchain network.",
+  "top_3_coins_id": [
+   "bitcoin",
+   "ethereum",
+   "binancecoin"
+  ],
+  "top_3_coins": [
+   "https://coin-images.coingecko.com/coins/images/1/small/bitcoin.png",
+   "https://coin-images.coingecko.com/coins/images/279/small/ethereum.png",
+   "https://coin-images.coingecko.com/coins/images/825/small/bnb-icon2_2x.png"
+  ],
+  "volume_24h": 184484065377.33215,
+  "updated_at": "2026-12-05T20:57:40.000Z"
+ },
+ {
+  "id": "meme-token",
+  "name": "Meme",
+  "market_cap": 15812291565.218803,
+  "market_cap_change_24h": -13.734338882799452,
+  "content": "Meme coins derive their relevance from memes, thriving on hype and picking up momentum as the community grows.",
+  "top_3_coins_id": [
+   "dogecoin",
+   "shiba-inu",
+   "pepe"
+  ],
+  "top_3_coins": [
+   "https://coin-images.coingecko.com/coins/images/5/small/dogecoin.png",
+   "https://coin-images.coingecko.com/coins/images/11939/small/shiba.png",
+   "https://coin-images.coingecko.com/coins/images/29850/small/pepe-token.jpeg"
+  ],
+  "volume_24h": 3674251902.1341753,
+  "updated_at": "2026-12-05T20:57:40.000Z"
+ },
+ {
+  "id": "ai-agents",
+  "name": "AI Agents",
+  "market_cap": 2360026168.7148848,
+  "market_cap_change_24h": -5.435721904659446,
+  "content": "An AI agent is a smart computer program that can act on its own to achieve goals.",
+  "top_3_coins_id": [
+   "venice-token",
+   "kite-2",
+   "fetch-ai"
+  ],
+  "top_3_coins": [
+   "https://coin-images.coingecko.com/coins/images/54023/small/VVV_Token_Transparent.png",
+   "https://coin-images.coingecko.com/coins/images/70426/small/KITE-ICON.png",
+   "https://coin-images.coingecko.com/coins/images/5681/small/ASI.png"
+  ],
+  "volume_24h": 381992768.85210645,
+  "updated_at": "2026-12-05T20:57:40.000Z"
+ },
+ {
+  "id": "solana-meme-coins",
+  "name": "Solana Meme",
+  "market_cap": 1547995103.8802202,
+  "market_cap_change_24h": -10.39772052146532,
+  "content": "Meme coins native to the Solana network.",
+  "top_3_coins_id": [
+   "official-trump",
+   "pudgy-penguins",
+   "bonk"
+  ],
+  "top_3_coins": [
+   "https://coin-images.coingecko.com/coins/images/53746/small/trump.png",
+   "https://coin-images.coingecko.com/coins/images/52622/small/PUDGY_PENGUINS_PENGU_PFP.png",
+   "https://coin-images.coingecko.com/coins/images/28600/small/bonk.jpg"
+  ],
+  "volume_24h": 602025124.6899095,
+  "updated_at": "2026-12-05T20:57:40.000Z"
+ },
+ {
+  "id": "pump-fun",
+  "name": "Pump.fun Ecosystem",
+  "market_cap": 602927250.1428354,
+  "market_cap_change_24h": -12.004342406567932,
+  "content": "Pump.fun Ecosystem consists of tokens launched via pump.fun.",
+  "top_3_coins_id": [
+   "fartcoin",
+   "comedian",
+   "jelly-my-jelly"
+  ],
+  "top_3_coins": [
+   "https://coin-images.coingecko.com/coins/images/50891/small/fart.jpg",
+   "https://coin-images.coingecko.com/coins/images/51100/small/ban.jpg",
+   "https://coin-images.coingecko.com/coins/images/54087/small/jellyjelly-logo.webp"
+  ],
+  "volume_24h": 184204739.2941976,
+  "updated_at": "2026-12-05T20:57:40.000Z"
+ }
+]
