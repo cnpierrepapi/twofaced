@@ -3,6 +3,7 @@
 //   GET /api/state  the same state as plain JSON
 //   POST /api/handle  claim a handle: { wallet, handle, issued, signature } (signed message, see handles.ts)
 // Reads only public accounts on the rollup, without logging in (slots, prices, and pools after their reveal).
+import { RPC_MAX_BODY, checkRpcBody, rpcUpstream } from './rpc.ts'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,6 +29,8 @@ const statsRate = new RateLimiter(120, 60_000) // stats pages per visitor per mi
 const exportRate = new RateLimiter(20, 60_000) // data exports per visitor per minute
 
 const NETWORK = (process.env.NETWORK || 'devnet') as Network
+const RPC_UPSTREAM = rpcUpstream(NETWORK, process.env.HELIUS_API_KEY) // the key never leaves the server
+const rpcRate = new RateLimiter(300, 60_000) // browser RPC calls per visitor per minute (one player uses ~40)
 const PORT = Number(process.env.PORT || 8080)
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
 const DIST = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'dist')
@@ -165,6 +168,19 @@ http.createServer(guard((req, res) => {
       if (result.ok) publish({ ...state, handles: handles.all() })
       res.writeHead(result.ok ? 200 : 400, { 'content-type': 'application/json' })
       res.end(JSON.stringify(result))
+    })
+    return
+  }
+  if (url.pathname === '/rpc' && req.method === 'POST') {
+    if (!rpcRate.allow(ip)) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '20' }); return res.end('{"error":"too many requests"}') }
+    let body = ''
+    req.on('data', (c) => { body += c; if (body.length > RPC_MAX_BODY) req.destroy() })
+    req.on('end', () => {
+      const ok = checkRpcBody(body)
+      if (!ok.ok) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: ok.error })) }
+      fetch(RPC_UPSTREAM, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(30_000) })
+        .then(async (r) => { res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(await r.text()) })
+        .catch(() => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' }); res.end('{"error":"upstream"}') })
     })
     return
   }

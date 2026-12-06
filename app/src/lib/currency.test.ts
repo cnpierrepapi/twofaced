@@ -1,7 +1,7 @@
 // Table sets (5 Dec, PLAN 13): slots 0-11 = USDC tables (test-USDC on devnet), 12-23 = SOL tables. Mirrors keeper/lanes.ts.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SLOT_IDS, amount, currencyOfMint, currencyOfSlot, hasLiveSeat, laneOf, parseCurrency, setOf } from './currency.ts'
+import { SLOT_IDS, amount, currencyOfMint, currencyOfSlot, laneOf, parseCurrency, setOf } from './currency.ts'
 
 test('24 tables: 12-23 SOL, 24-35 USDC (0-11 retired after the 5 Dec reset), lanes of 4', () => {
   assert.equal(SLOT_IDS.length, 24)
@@ -34,15 +34,4 @@ test('the currency picker in links: sol / usdc, anything else falls back to SOL 
   assert.equal(parseCurrency('SOL'), 'SOL')
   assert.equal(parseCurrency(null), 'SOL')
   assert.equal(parseCurrency('doge'), 'SOL')
-})
-
-test('no taking money out while a bet in that currency is still riding (its payout needs the account on the rollup)', () => {
-  const me = 'Me11111111111111111111111111111111111111111'
-  const rounds = [
-    { currency: 'SOL' as const, status: 'settled' as const, players: [{ wallet: me }] },
-    { currency: 'USDC' as const, status: 'free' as const, players: [{ wallet: me }] },
-    { currency: 'USDC' as const, status: 'open' as const, players: [{ wallet: 'someone' }] },
-  ]
-  assert.equal(hasLiveSeat(rounds, me, 'SOL'), true)
-  assert.equal(hasLiveSeat(rounds, me, 'USDC'), false)
 })

@@ -15,6 +15,14 @@ export const ENDPOINTS: Record<Network, { base: string; tee: string }> = {
   devnet: { base: 'https://api.devnet.solana.com', tee: 'https://devnet-tee.magicblock.app' },
   mainnet: { base: 'https://api.mainnet-beta.solana.com', tee: 'https://mainnet-tee.magicblock.app' },
 }
+/** What the browser talks to for Solana (wallet balances, deposits, withdrawals). Solana's free public devnet node
+ * rate-limits hard per IP, so devnet uses MagicBlock's devnet node. Mainnet: to be decided (a paid or partner RPC). */
+/** Public fallback RPCs. The page itself talks to our server's /rpc (server/rpc.ts), which uses Helius when
+ * HELIUS_API_KEY is set and these otherwise. */
+export const BROWSER_RPC: Record<Network, string> = {
+  devnet: 'https://rpc.magicblock.app/devnet',
+  mainnet: 'https://api.mainnet-beta.solana.com',
+}
 export const TEE_VALIDATOR = new PublicKey('MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo')
 export const ORACLE_PROGRAM = new PublicKey('PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd')
 

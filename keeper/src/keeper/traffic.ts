@@ -3,22 +3,21 @@
 // reveals run every round in both currencies.
 // - Refill chain per currency (every 2 min): each wallet reads its OWN rollup balance (nobody else can) and the
 //   richest wallet tops up anyone low with a plain token transfer on the rollup (free). Only the 3% fee leaves.
-// - Exit cycle (his ask 5 Dec, every TRAFFIC_EXIT_EVERY_MIN, default 60): one wallet with no live seat in that
-//   currency hands its balance back to Solana, withdraws a slice to its own wallet (a normal, fully visible Solana
-//   transaction), waits a minute or two, and puts it back. The wallet sits out that currency's tables meanwhile.
+// - Exit cycle (his ask 5 Dec, every TRAFFIC_EXIT_EVERY_MIN, default 60): one wallet takes a slice of its game balance
+//   out to its own wallet (a normal, fully visible Solana transaction), waits a minute or two, and puts it back. Both
+//   ride MagicBlock's shuttle (6 Dec, shuttle.ts): the game account never leaves the rollup, so the bot keeps
+//   betting meanwhile and open bets keep riding, exactly like a player in the app. 0.003 SOL fee each way.
 // Not a product feature: refuses to start on mainnet. Bet sides and sizes are never logged.
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { createTransferInstruction } from "@solana/spl-token";
-import {
-  DELEGATION_PROGRAM_ID, EPHEMERAL_SPL_TOKEN_PROGRAM_ID, delegateEphemeralAtaIx, deriveEphemeralAta,
-  deriveVault, deriveVaultAta, permissionPdaFromAccount, transferToVaultIx, undelegateIx, withdrawSplIx,
-} from "@magicblock-labs/ephemeral-rollups-sdk";
+import { TOKEN_PROGRAM_ID, createTransferInstruction } from "@solana/spl-token";
+import { DELEGATION_PROGRAM_ID, deriveEphemeralAta, permissionPdaFromAccount } from "@magicblock-labs/ephemeral-rollups-sdk";
 import {
   NETWORK, SIDE_DOWN, SIDE_UP, TEE_VALIDATOR, TxError, ata, base, betPda, bool, configPda, er, ix, ownerOf, poolPda, send,
   sleep, slotPda, u64, u8,
 } from "../chain.js";
+import { SHUTTLE_FEE_LAMPORTS, newShuttleId, recoverIxs, shuttleInIxs, shuttleOutIxs, waitShuttle } from "./shuttle.js";
 import { emit, nowSec } from "./events.js";
-import { ACTIVE_SETS, canExit, currencyOf, pickStake, refillRule, setOf, type CurrencyCode } from "./lanes.js";
+import { ACTIVE_SETS, currencyOf, pickStake, refillRule, setOf, type CurrencyCode } from "./lanes.js";
 import type { Snapshot } from "./onchain.js";
 import type { Timing } from "./decide.js";
 
@@ -37,9 +36,6 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
   if (wallets.length < 2) throw new Error("test traffic needs at least 2 wallets");
   const planned = new Set<string>();
   const pickedTargets = new Map<string, Set<number>>();
-  /** wallet:token pairs sitting out while their money is on Solana */
-  const away = new Set<string>();
-  const awayKey = (w: Keypair, mint: PublicKey) => `${w.publicKey.toBase58()}:${mint.toBase58()}`;
   setInterval(() => { if (pickedTargets.size > 5000) pickedTargets.clear(); }, 600_000);
   emit("traffic_start", { wallets: wallets.length, join: JOIN_CHANCE, mode: timing.name, exitEveryMin: EXIT_EVERY_MS / 60_000 });
 
@@ -76,7 +72,6 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
         const slot = slotPda(slotId);
         const bet = betPda(slotId, w.publicKey);
         void fire("bet", w, slotId, round, async () => {
-          if (away.has(awayKey(w, mint))) return null; // money is out on Solana right now
           const s = latest()?.slots.find((x) => x.slotId === slotId);
           if (s && s.roundNumber === round && s.players.some((p) => p.equals(w.publicKey))) return null; // already in (restart)
           return [
@@ -146,7 +141,6 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
       const rule = refillRule(code);
       const balances: { w: Keypair; bal: bigint }[] = [];
       for (const w of wallets) {
-        if (away.has(awayKey(w, mint))) continue;
         try {
           const info = await (await er(w)).getAccountInfo(ata(w.publicKey, mint), "confirmed");
           balances.push({ w, bal: info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n });
@@ -181,67 +175,48 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
   setTimeout(() => void refill(), 15_000);
   setInterval(() => void refill(), REFILL_EVERY_MS);
 
-  // ---- the exit cycle: rollup -> Solana -> withdraw -> wait -> redeposit
-  const waitOwner = async (account: PublicKey, owner: PublicKey, seconds: number) => {
-    for (let i = 0; i < seconds / 2; i++) {
-      if ((await ownerOf(base, account))?.equals(owner)) return true;
-      await sleep(2000);
+  // ---- the exit cycle: take a slice out through the shuttle -> wait -> put it back through the shuttle
+  /** One shuttle trip; a parked shuttle is recovered to the wallet (eSPL #32) and reported. */
+  const trip = async (w: Keypair, mint: PublicKey, code: string, dir: "out" | "in", amount: bigint) => {
+    const id = newShuttleId();
+    const ixs = dir === "out" ? await shuttleOutIxs(w.publicKey, mint, amount, TEE_VALIDATOR, id) : await shuttleInIxs(w.publicKey, mint, amount, TEE_VALIDATOR, id);
+    const sig = await send(base, ixs, [w], `traffic shuttle ${dir}`, { quiet: true });
+    const end = await waitShuttle(base, w.publicKey, mint, id);
+    if (end.done) { emit("traffic_exit", { step: dir === "out" ? "take_out" : "put_back", ok: true, currency: code, wallet: short(w), amount: amount.toString(), sig }); return true; }
+    if (end.parked) {
+      const r = await send(base, recoverIxs(w.publicKey, mint, end.parked.meta, end.parked.payer), [w], "traffic recover", { quiet: true });
+      emit("traffic_exit", { step: "recovered", ok: false, currency: code, wallet: short(w), amount: end.parked.amount.toString(), sig: r, error: `shuttle ${dir} parked; recovered to the wallet` });
+      return false;
     }
-    return false;
-  };
-  /** Puts a wallet's token account back on the rollup if an earlier cycle left it on Solana. */
-  const comeBack = async (w: Keypair, mint: PublicKey, amount: bigint, code: string) => {
-    const [eata] = deriveEphemeralAta(w.publicKey, mint);
-    const [vault] = deriveVault(mint);
-    const ixs = [];
-    if (amount > 0n) ixs.push(transferToVaultIx(eata, vault, mint, ata(w.publicKey, mint), deriveVaultAta(mint, vault), w.publicKey, amount));
-    ixs.push(delegateEphemeralAtaIx(w.publicKey, eata, TEE_VALIDATOR));
-    const sig = await send(base, ixs, [w], "traffic redeposit", { quiet: true });
-    emit("traffic_exit", { step: "redeposit", ok: true, currency: code, wallet: short(w), amount: amount.toString(), sig });
+    throw new Error(`shuttle ${dir} not finished after 90 s (sig ${sig})`);
   };
   let exiting = false;
   const exitOnce = async () => {
-    const snap = latest();
-    if (exiting || !snap) return;
+    if (exiting || !latest()) return;
     const choices = mints();
     if (!choices.length) return;
     const { mint, code } = pick(choices);
-    const free = wallets.filter((w) => !away.has(awayKey(w, mint)) && canExit(w.publicKey.toBase58(), mint.toBase58(), snap.slots));
-    if (!free.length) return;
-    const w = pick(free);
-    const key = awayKey(w, mint);
+    const w = pick(wallets);
     exiting = true;
-    away.add(key);
     try {
-      await sleep(5000); // let any bet already on its way land, then look again
-      const again = latest();
-      if (!again || !canExit(w.publicKey.toBase58(), mint.toBase58(), again.slots)) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "seat appeared" }); return; }
+      // the game account must be on the rollup (always true for these bots; never hand it back)
       const [eata] = deriveEphemeralAta(w.publicKey, mint);
+      if (!(await ownerOf(base, eata))?.equals(DELEGATION_PROGRAM_ID)) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "game account not on the rollup" }); return; }
+      if ((await base.getBalance(w.publicKey, "confirmed")) < 3 * SHUTTLE_FEE_LAMPORTS) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "not enough SOL for the shuttle fees" }); return; }
       const info = await (await er(w)).getAccountInfo(ata(w.publicKey, mint), "confirmed");
-      const bal = info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n;
-      const slice = bal / 10n;
-      if (slice <= 0n) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "nothing to take" }); return; }
-      if ((await ownerOf(base, eata))?.equals(DELEGATION_PROGRAM_ID)) {
-        await send(await er(w), [undelegateIx(w.publicKey, mint)], [w], "traffic hand back", { quiet: true });
-      }
-      if (!(await waitOwner(eata, EPHEMERAL_SPL_TOKEN_PROGRAM_ID, 120))) throw new Error("balance not back on Solana after 2 min");
-      const out = await send(base, [withdrawSplIx(w.publicKey, mint, slice)], [w], "traffic withdraw", { quiet: true });
-      emit("traffic_exit", { step: "withdraw", ok: true, currency: code, wallet: short(w), amount: slice.toString(), sig: out });
+      // a stale rollup copy (owner not the token program; bot 8SjYNG's USDC since 5 Dec) can't feed a shuttle: the
+      // fee would be spent and nothing would move (tested 6 Dec)
+      if (info && !info.owner.equals(TOKEN_PROGRAM_ID)) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "stale rollup copy" }); return; }
+      const slice = (info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n) / 10n;
+      // under 0.01 SOL the 0.003 SOL fee eats most of it
+      if (slice <= 0n || (code === "SOL" && slice < 10_000_000n)) { emit("traffic_exit", { step: "skip", currency: code, wallet: short(w), reason: "too little to take" }); return; }
+      if (!(await trip(w, mint, code, "out", slice))) return;
       await sleep(rand(60_000, 120_000));
-      await comeBack(w, mint, slice, code);
-      if (!(await waitOwner(eata, DELEGATION_PROGRAM_ID, 60))) throw new Error("not back on the rollup after 1 min");
+      await trip(w, mint, code, "in", slice);
     } catch (e: any) {
       const msg = e instanceof TxError ? `${e.message} ${e.logs.slice(-3).join(" ")}` : `${e?.message ?? e}`;
       emit("traffic_exit", { step: "error", ok: false, currency: code, wallet: short(w), error: msg.slice(0, 200) });
-      // never leave a wallet stranded on Solana: try to put the account back (without moving tokens)
-      try {
-        const [eata] = deriveEphemeralAta(w.publicKey, mint);
-        if ((await ownerOf(base, eata))?.equals(EPHEMERAL_SPL_TOKEN_PROGRAM_ID)) await comeBack(w, mint, 0n, code);
-      } catch (e2: any) {
-        emit("traffic_exit", { step: "stranded", ok: false, currency: code, wallet: short(w), error: `${e2?.message ?? e2}`.slice(0, 200) });
-      }
     } finally {
-      away.delete(key);
       exiting = false;
     }
   };

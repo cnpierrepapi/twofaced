@@ -8,6 +8,7 @@ import { tableLabels } from './lib/names'
 import { Link } from './Link'
 import { Mask } from './Mask'
 import { BetPanel } from './BetPanel'
+import type { Player } from './lib/usePlayer'
 
 type M = (typeof MARKETS)[number]
 const sideName = (s: number) => (s === SIDE_UP ? 'UP' : 'DOWN')
@@ -16,6 +17,9 @@ const pctUp = (up: number, down: number) => (up + down > 0 ? (up / (up + down)) 
 /** A header button that opens and closes the section under it (caret, aria-expanded, keyboard). */
 function Expander({ title, summary, children, defaultOpen = false, className = '' }: { title: React.ReactNode; summary?: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean; className?: string }) {
   const [open, setOpen] = useState(defaultOpen)
+  // opens by itself when its reason appears later (e.g. the table, right after you bet), never closes on its own
+  const [wasDefault, setWasDefault] = useState(defaultOpen)
+  if (defaultOpen !== wasDefault) { setWasDefault(defaultOpen); if (defaultOpen) setOpen(true) }
   return (
     <div className={`exp ${open ? 'open' : ''} ${className}`}>
       <button className="exp-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -43,7 +47,8 @@ function Bar({ up, down, cur }: { up: number; down: number; cur: Currency }) {
 }
 
 /** Everyone at the table: name, record, their call, the call-outs they've taken, and your LIAR / HONEST buttons. */
-function Table({ r, state, me, now }: { r: RoundView; state: LiveState; me: string | null; now: number }) {
+function Table({ r, state, me, now, player }: { r: RoundView; state: LiveState; me: string | null; now: number; player: Player }) {
+  const working = player.busy.kind === 'wallet' || player.busy.kind === 'confirming'
   const labels = tableLabels(r.players.map((p) => p.wallet), state.handles)
   const received = r.players.map(() => ({ lie: 0, truth: 0 }))
   r.players.forEach((p) => p.challenges.forEach((c) => { if (received[c.target]) received[c.target][c.saysLie ? 'lie' : 'truth']++ }))
@@ -80,8 +85,8 @@ function Table({ r, state, me, now }: { r: RoundView; state: LiveState; me: stri
                 : a.picked ? <span className={`picked ${a.picked}`}>you said {a.picked.toUpperCase()}</span>
                 : (
                   <span className="acts" title={a.reason ?? undefined}>
-                    <button className="act liar" disabled={!a.enabled} aria-label={`Call ${labels[i]} a liar`}>LIAR</button>
-                    <button className="act honest" disabled={!a.enabled} aria-label={`Call ${labels[i]} honest`}>HONEST</button>
+                    <button className="act liar" disabled={!a.enabled || !player.signedIn || working} aria-label={`Call ${labels[i]} a liar`} onClick={() => void player.challenge({ slotId: r.slotId, target: i, saysLie: true })}>LIAR</button>
+                    <button className="act honest" disabled={!a.enabled || !player.signedIn || working} aria-label={`Call ${labels[i]} honest`} onClick={() => void player.challenge({ slotId: r.slotId, target: i, saysLie: false })}>HONEST</button>
                   </span>
                 )}
             </li>
@@ -92,7 +97,7 @@ function Table({ r, state, me, now }: { r: RoundView; state: LiveState; me: stri
   )
 }
 
-function Betting({ r, state, me, now }: { r: RoundView; state: LiveState; me: string | null; now: number }) {
+function Betting({ r, state, me, now, player }: { r: RoundView; state: LiveState; me: string | null; now: number; player: Player }) {
   const [betting, setBetting] = useState(false)
   const upCalls = r.players.filter((p) => p.call === SIDE_UP).length
   const left = r.lockTs - now
@@ -113,11 +118,12 @@ function Betting({ r, state, me, now }: { r: RoundView; state: LiveState; me: st
       </div>
       <Bar up={r.visibleUp} down={r.visibleDown} cur={r.currency} />
       {iBet ? <p className="in">Your bet is in. Now read the table.</p>
-        : betting ? <BetPanel wallet={!!me} bettingOpen={left > 0} limits={limits} currency={r.currency} onClose={() => setBetting(false)} />
+        : betting ? <BetPanel player={player} bettingOpen={left > 0} limits={limits} currency={r.currency} onClose={() => setBetting(false)}
+            onPlace={(d) => void player.bet({ slotId: r.slotId, currency: r.currency, ...d })} />
         : <button className="bluff" onClick={() => setBetting(true)}>Place your bluff</button>}
       {r.players.length > 0
         ? <Expander className="table-exp" defaultOpen={iBet} title={`Table · ${r.players.length} ${r.players.length === 1 ? 'player' : 'players'}`} summary={<><span className="mini liar">LIAR</span><span className="mini honest">HONEST</span> {calledOut} call-outs</>}>
-            <Table r={r} state={state} me={me} now={now} />
+            <Table r={r} state={state} me={me} now={now} player={player} />
           </Expander>
         : <p className="quiet">No calls yet. Be the first face at the table.</p>}
     </section>
@@ -215,7 +221,7 @@ export function RevealBand({ state, cur }: { state: LiveState; cur: Currency }) 
   )
 }
 
-export function Market({ m, state, now, me, cur }: { m: M; state: LiveState; now: number; me: string | null; cur: Currency }) {
+export function Market({ m, state, now, me, cur, player }: { m: M; state: LiveState; now: number; me: string | null; cur: Currency; player: Player }) {
   const p = state.prices[m.id]
   const mine = state.rounds.filter((r) => r.market === m.id && r.currency === cur)
   const open = mine.filter((r) => r.status === 'open' && now < r.lockTs).sort((a, b) => a.lockTs - b.lockTs)
@@ -227,7 +233,7 @@ export function Market({ m, state, now, me, cur }: { m: M; state: LiveState; now
         <h2>{m.name}</h2>
         <div className="px mono"><small>$</small>{price(p?.price, m.decimals)}</div>
       </div>
-      {open.length ? open.map((r) => <Betting key={r.slotId} r={r} state={state} me={me} now={now} />) : <p className="quiet">Next round opens soon.</p>}
+      {open.length ? open.map((r) => <Betting key={r.slotId} r={r} state={state} me={me} now={now} player={player} />) : <p className="quiet">Next round opens soon.</p>}
       {running.length > 0 && <div className="runs">{running.map((r) => <Running key={r.slotId} r={r} live={p?.price ?? null} m={m} now={now} />)}</div>}
       {last && <Reveal v={last} state={state} />}
     </div>

@@ -43,11 +43,3 @@ export function amount(v: number, c: Currency, opts: { short?: boolean; signed?:
   else s = a.toFixed(9).replace(/0+$/, '')
   return `${sign}${s} SOL`
 }
-
-/**
- * Does this wallet have a bet still riding at a table of this currency (open, running, or paying out)? Then money
- * can't leave the rollup yet: the payout goes into the player's game account, which has to stay on the rollup.
- */
-export function hasLiveSeat(rounds: { currency: Currency; status: string; players: { wallet: string }[] }[], wallet: string, c: Currency): boolean {
-  return rounds.some((r) => r.currency === c && r.status !== 'free' && r.players.some((p) => p.wallet === wallet))
-}

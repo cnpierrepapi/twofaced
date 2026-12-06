@@ -1,4 +1,8 @@
-import { MARKETS } from './lib/game'
+import { useMemo } from 'react'
+import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react'
+import { WalletModalProvider } from '@solana/wallet-adapter-react-ui'
+import '@solana/wallet-adapter-react-ui/styles.css'
+import { BROWSER_RPC, MARKETS, type LiveState, type Network } from './lib/game'
 import { useLive } from './lib/useLive'
 import { Market, RevealBand } from './Market'
 import { Help } from './Help'
@@ -6,6 +10,8 @@ import { Link, useRoute } from './Link'
 import { BoardPage, PlayerPage, RoundPage } from './Stats'
 import { CURRENCIES } from './lib/currency'
 import { useCurrency } from './lib/useCurrency'
+import { usePlayer } from './lib/usePlayer'
+import { Status, WalletBar } from './WalletBar'
 
 /** Devnet preview only: ?as=<wallet> shows the tables as that player sees them (read-only, nothing is signed). */
 function previewWallet(network: string | undefined) {
@@ -13,11 +19,29 @@ function previewWallet(network: string | undefined) {
   return new URLSearchParams(window.location.search).get('as')
 }
 
+/** Wallets (Phantom, Solflare, Backpack and any other Solana wallet that announces itself) on the game's network. */
 export default function App() {
-  const { state, connected, now } = useLive()
+  const live = useLive()
+  const network: Network = live.state?.network ?? 'devnet'
+  // through our server's /rpc, so the RPC key stays on the server (falls back to the public RPC outside the browser)
+  const endpoint = typeof window !== 'undefined' ? `${window.location.origin}/rpc` : BROWSER_RPC[network]
+  const wallets = useMemo(() => [], [])
+  return (
+    <ConnectionProvider endpoint={endpoint}>
+      <WalletProvider wallets={wallets} autoConnect>
+        <WalletModalProvider>
+          <Game {...live} network={network} />
+        </WalletModalProvider>
+      </WalletProvider>
+    </ConnectionProvider>
+  )
+}
+
+function Game({ state, connected, now, network }: { state: LiveState | null; connected: boolean; now: number; network: Network }) {
   const route = useRoute()
   const onTables = route.page === 'tables'
-  const me = previewWallet(state?.network)
+  const player = usePlayer(network)
+  const me = player.address ?? previewWallet(state?.network)
   const [cur, setCur] = useCurrency()
   const players = new Set(state?.rounds.flatMap((r) => r.players.map((p) => p.wallet)) ?? []).size
   const liveBets = state?.rounds.reduce((a, r) => a + (r.status === 'open' ? r.players.length : 0), 0) ?? 0
@@ -42,7 +66,7 @@ export default function App() {
         <div className="side">
           <div className="side-row">
             <span className={`net ${connected ? 'on' : ''}`}>{state?.network === 'mainnet' ? 'MAINNET BETA' : 'DEVNET'} · {connected ? 'live' : 'connecting'}</span>
-            <button className="wallet" disabled title="Wallet sign-in is the next build">{me ? `Viewing as ${me.slice(0, 4)}…` : 'Connect wallet'}</button>
+            <WalletBar p={player} cur={cur} network={network} />
           </div>
           <div className="stats mono">
             <div><b>{players}</b><span>at the tables</span></div>
@@ -59,10 +83,11 @@ export default function App() {
           <span className="curbar-note">{cur === 'SOL' ? 'Bet SOL, win SOL.' : state?.network === 'mainnet' ? 'Bet USDC, win USDC.' : 'Bet test-USDC, win test-USDC. Play money.'}</span>
         </div>
       )}
+      {onTables && player.signedIn && player.busy.kind !== 'idle' && <div className="txbar"><Status p={player} /></div>}
       {onTables && state && <RevealBand state={state} cur={cur} />}
       {onTables && (
         <main className="tables">
-          {state ? MARKETS.map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} cur={cur} />) : <p className="loading">Pulling up a chair…</p>}
+          {state ? MARKETS.map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} cur={cur} player={player} />) : <p className="loading">Pulling up a chair…</p>}
         </main>
       )}
       {route.page === 'board' && <BoardPage />}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { SIDE_DOWN, SIDE_UP } from './lib/game'
 import { betFlow, type BetDraft } from './lib/betflow'
 import { amount, type Currency } from './lib/currency'
+import type { Player } from './lib/usePlayer'
 
 const CHIPS: Record<Currency, number[]> = { USDC: [5, 10, 25, 100], SOL: [0.01, 0.05, 0.1, 0.5] }
 const LockIcon = () => (
@@ -25,9 +26,20 @@ function SidePick({ value, onPick, label }: { value: number | null; onPick: (s: 
  * Place your bluff, in order: 1 real side (hidden), 2 public call, 3 amount, 4 place.
  * Each step opens once the one before it is done. Call-outs open after the bet is in.
  */
-export function BetPanel({ wallet, bettingOpen, limits, currency, onClose }: { wallet: boolean; bettingOpen: boolean; limits: { min: number; max: number }; currency: Currency; onClose: () => void }) {
+export function BetPanel({ player, bettingOpen, limits, currency, onClose, onPlace }: {
+  player: Player; bettingOpen: boolean; limits: { min: number; max: number }; currency: Currency; onClose: () => void
+  onPlace: (d: { call: number; real: number; text: string }) => void
+}) {
   const [d, setD] = useState<BetDraft>({ real: null, call: null, amount: null })
-  const f = betFlow(d, { limits, wallet, bettingOpen, alreadyBet: false, currency })
+  // the amount exactly as typed (or the chip), so tiny amounts like 0.000000001 SOL go out exact
+  const [text, setText] = useState('')
+  const f0 = betFlow(d, { limits, wallet: !!player.address, bettingOpen, alreadyBet: false, currency })
+  const inPlay = player.money[currency].inPlay
+  const extra = f0.canPlace && !player.signedIn ? 'Sign in to play first (top right).'
+    : f0.canPlace && inPlay != null && (d.amount ?? 0) > inPlay ? `You have ${amount(inPlay, currency)} in play. Add more first (top right).`
+    : null
+  const working = player.busy.kind === 'wallet' || player.busy.kind === 'confirming'
+  const f = extra ? { ...f0, canPlace: false, reason: extra } : f0
   const chips = CHIPS[currency]
   const step = f.step === 'read' ? 5 : f.step
   const cls = (n: number) => `step ${step === n ? 'now' : step > n ? 'done' : 'later'}`
@@ -47,10 +59,10 @@ export function BetPanel({ wallet, bettingOpen, limits, currency, onClose }: { w
         {step >= 3 && (
           <div className="amount">
             {chips.filter((c) => c <= limits.max).map((c) => (
-              <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => setD({ ...d, amount: c })}>{amount(c, currency, { short: true })}</button>
+              <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => { setD({ ...d, amount: c }); setText(String(c)) }}>{amount(c, currency, { short: true })}</button>
             ))}
-            <label className="custom"><span>{currency === 'USDC' ? '$' : 'SOL'}</span><input inputMode="decimal" aria-label={`Amount in ${currency === 'USDC' ? 'dollars' : 'SOL'}`} placeholder="other" value={d.amount != null && !chips.includes(d.amount) ? String(d.amount) : ''}
-              onChange={(e) => setD({ ...d, amount: e.target.value === '' ? null : Number(e.target.value) })} /></label>
+            <label className="custom"><span>{currency === 'USDC' ? '$' : 'SOL'}</span><input inputMode="decimal" aria-label={`Amount in ${currency === 'USDC' ? 'dollars' : 'SOL'}`} placeholder="other" value={d.amount != null && !chips.includes(d.amount) ? text : ''}
+              onChange={(e) => { setText(e.target.value); setD({ ...d, amount: e.target.value === '' ? null : Number(e.target.value) }) }} /></label>
           </div>
         )}
       </div>
@@ -59,7 +71,7 @@ export function BetPanel({ wallet, bettingOpen, limits, currency, onClose }: { w
         {step >= 3 && f.reason && <p className="why">{f.reason}</p>}
         {step === 4 && !f.reason && <p className="summary">{amount(d.amount ?? 0, currency)} on {name(d.real)}, hidden. The table sees {name(d.call)}.</p>}
         <div className="row">
-          <button className="place" disabled={!f.canPlace}>Place your bluff</button>
+          <button className="place" disabled={!f.canPlace || working} onClick={() => d.call != null && d.real != null && onPlace({ call: d.call, real: d.real, text })}>{working ? 'Check your wallet…' : 'Place your bluff'}</button>
           <button className="cancel" onClick={onClose}>Cancel</button>
         </div>
       </div>

@@ -2,7 +2,7 @@
 //   slot_id = set * 12 + market * 4 + index      set 1 = SOL tables (12-23), set 2 = USDC tables (24-35)
 //   lane    = set * 3 + market = floor(slot_id / 4)   each lane opens its own round every 15 minutes
 // Set 0 (0-11) is retired: after the 5 Dec reset the devnet rollup kept stale copies of the old game's escrows at
-// those addresses and refused bets there. The keeper only finishes what's left on set 0 and never opens a round.
+// those addresses and refused bets there. The keeper no longer touches set 0 at all (6 Dec).
 
 export const SLOTS_PER_MARKET = 4;
 export const MARKET_COUNT = 3;
@@ -14,9 +14,11 @@ const lanesOf = (sets: number[]) => sets.flatMap((s) => Array.from({ length: MAR
 /** The live tables. */
 export const SLOT_IDS = slotsOf(ACTIVE_SETS);
 export const LANES = lanesOf(ACTIVE_SETS);
-/** Retired tables: read and finished, never opened; skipped once closed. */
-export const DRAIN_SLOT_IDS = slotsOf(RETIRED_SETS);
-export const DRAIN_LANES = lanesOf(RETIRED_SETS);
+/** Retired tables the keeper still reads and finishes: none since 6 Dec. Set 0's last 8 rounds (slots 1,2,4,5,6,8,9,10)
+ * are stuck SETTLED for good (close_round needs the stale escrow copies, no player money in them) and slots 0,3,7,11
+ * are free and never reopen, so retrying them only filled the report (~6,500 failed tries an hour). */
+export const DRAIN_SLOT_IDS: number[] = [];
+export const DRAIN_LANES: number[] = [];
 const MARKET_NAMES = ["SOL", "BTC", "WIF"];
 const SET_CURRENCY = ["USDC", "SOL", "USDC", "SOL"] as const;
 
@@ -58,14 +60,4 @@ export function refillRule(code: CurrencyCode): { below: bigint; amount: bigint;
   return code === "USDC"
     ? { below: 100_000_000n, amount: 500_000_000n, donorKeeps: 700_000_000n }
     : { below: 10_000_000n, amount: 20_000_000n, donorKeeps: 40_000_000n };
-}
-
-/**
- * A bot may hand its balance back to Solana (to withdraw) only when no live table in that token holds a seat of
- * theirs (retired tables included): a pay-out into an account that has left the rollup would fail and hold the round up.
- */
-export function canExit(
-  wallet: string, mint: string, slots: { mint: { toString(): string }; status: string; players: { toString(): string }[] }[],
-): boolean {
-  return !slots.some((s) => s.mint.toString() === mint && s.status !== "free" && s.players.some((p) => p.toString() === wallet));
 }
