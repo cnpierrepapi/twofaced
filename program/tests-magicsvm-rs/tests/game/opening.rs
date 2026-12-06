@@ -2,6 +2,7 @@
 
 use crate::common::*;
 use ephemeral_rollups_sdk::{access_control::structs::EphemeralPermission, consts::PERMISSION_PROGRAM_ID};
+use solana_address::Address;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 use twofaced::state::RoundStatus;
@@ -21,7 +22,16 @@ fn setup_makes_a_free_private_slot_on_the_rollup() {
     assert_eq!(ad(slot.mint), g.usdc);
     assert_eq!((slot.min_bet, slot.max_bet), (TEST_MIN, TEST_MAX));
     assert_eq!(slot.slot_id, SLOT_ID);
-    assert_eq!((slot.market, slot.slot_index), (twofaced::MARKET_SOL, 0));
+    assert_eq!((slot.market, slot.slot_index), (twofaced::MARKET_BIRTHS_1H, 0));
+    // tables live under the "table" seed (6 Dec), so they can never land on an old "slot" address
+    assert_eq!(twofaced::SLOT_SEED, b"table");
+    let old = Address::find_program_address(&[b"slot", &SLOT_ID.to_le_bytes()], &program_id()).0;
+    assert_ne!(slot_pda(SLOT_ID), old);
+    // the hand-written size matches the account; the roster is a list of exactly 32 seats (a list keeps the
+    // decoder under Solana's 4 KB stack frame)
+    assert_eq!(<twofaced::state::RoundSlot as anchor_lang::Space>::INIT_SPACE, 1_719);
+    assert_eq!(g.svm.ephemeral().get_account(&slot_pda(SLOT_ID)).unwrap().data.len(), 8 + 1_719);
+    assert_eq!(slot.roster.len(), twofaced::MAX_PLAYERS);
     assert_eq!(slot.status, RoundStatus::Free);
     assert_eq!(slot.round_number, 0);
     assert_eq!(slot.player_count, 0);
@@ -71,14 +81,15 @@ fn t02_slot_for_an_unknown_market_is_rejected() {
     let mut g = Game::bare();
     g.init_config();
     let admin = g.admin.insecure_clone();
-    // 4 table sets of 12 (3 markets x 4 slots): slot ids 0..48; 48 would be past the last set
+    // 4 table sets of 20 (5 markets x 4 slots): slot ids 0..80; 80 would be past the last set
     let cu = compute_limit_ix(INIT_SLOT_COMPUTE_UNITS);
-    let i = g.ix_init_slot(&admin.pubkey(), 48);
+    let i = g.ix_init_slot(&admin.pubkey(), 80);
     expect_code(try_send(&mut g.svm, Base, &[&admin], &[cu.clone(), i]), code::UNKNOWN_MARKET);
-    // the last real slot (set 3, WIF, index 3) is fine
-    let i = g.ix_init_slot(&admin.pubkey(), 47);
-    expect_ok(try_send(&mut g.svm, Base, &[&admin], &[cu, i]), "init slot 47");
-    assert_eq!(twofaced::market_of_slot(47), twofaced::MARKET_WIF);
+    // the last real slot (set 3, Category race, index 3) is fine
+    let i = g.ix_init_slot(&admin.pubkey(), 79);
+    expect_ok(try_send(&mut g.svm, Base, &[&admin], &[cu, i]), "init slot 79");
+    assert_eq!(twofaced::market_of_slot(79), twofaced::MARKET_RACE);
+    assert_eq!(twofaced::MARKET_COUNT, 5);
 }
 
 #[test]
@@ -88,15 +99,18 @@ fn t03_only_the_keeper_runs_rounds_and_only_the_admin_makes_slots() {
     g.svm.airdrop(&impostor.pubkey(), 1_000_000_000).unwrap();
     let me = impostor.pubkey();
 
-    let i = g.ix_open(&me, LOCK, CLOSE);
+    let i = g.ix_open(&me, LOCK, CLOSE, LINE, H_OPEN);
     expect_code(try_send(&mut g.svm, Ephemeral, &[&impostor], &[i]), code::NOT_KEEPER);
     g.open();
     let i = g.ix_publish(&me);
     expect_code(try_send(&mut g.svm, Ephemeral, &[&impostor], &[i]), code::NOT_KEEPER);
+    // only the keeper reports CoinGecko numbers, at lock and at settle
     g.set_time(LOCK);
-    let i = g.ix_lock(&me, &sol_feed());
+    let i = g.ix_lock(&me, 0, 0, anchor_lang::prelude::Pubkey::default(), H_LOCK);
     expect_code(try_send(&mut g.svm, Ephemeral, &[&impostor], &[i]), code::NOT_KEEPER);
-    let i = g.ix_settle(&me, &sol_feed());
+    g.lock_now();
+    g.set_time(CLOSE);
+    let i = g.ix_settle(&me, LINE + 1, 0, vec![], H_CLOSE);
     expect_code(try_send(&mut g.svm, Ephemeral, &[&impostor], &[i]), code::NOT_KEEPER);
     let i = g.ix_close(&me);
     expect_code(try_send(&mut g.svm, Ephemeral, &[&impostor], &[i]), code::NOT_KEEPER);
@@ -117,8 +131,8 @@ fn t04_cannot_open_a_slot_whose_last_round_is_not_closed() {
     // still busy once locked and once settled (only close_round frees it)
     let p = g.player(10 * USD);
     g.bet(&p, UP, UP, USD);
-    g.lock_at(PRICE_100);
+    g.lock_now();
     expect_code(g.try_open(CLOSE + 900, CLOSE + 2_700), code::SLOT_BUSY);
-    g.settle_at(PRICE_100 + 1);
+    g.settle_at(LINE + 1);
     expect_code(g.try_open(CLOSE + 900, CLOSE + 2_700), code::SLOT_BUSY);
 }

@@ -1,7 +1,6 @@
 pub mod constants;
 pub mod error;
 pub mod instructions;
-pub mod oracle;
 pub mod settlement;
 pub mod state;
 
@@ -65,20 +64,24 @@ pub mod twofaced {
 
     // ---- keeper steps (rollup) ----
 
-    pub fn open_round(ctx: Context<OpenRound>, lock_ts: i64, close_ts: i64) -> Result<()> {
-        round::handle_open_round(ctx, lock_ts, close_ts)
+    /// Opens a round: OVER/UNDER markets get their line here; open_hash = sha256 of the snapshot behind it.
+    pub fn open_round(ctx: Context<OpenRound>, lock_ts: i64, close_ts: i64, line: i64, open_hash: [u8; 32]) -> Result<()> {
+        round::handle_open_round(ctx, lock_ts, close_ts, line, open_hash)
     }
 
     pub fn publish_split(ctx: Context<KeeperRound>) -> Result<()> {
         round::handle_publish_split(ctx)
     }
 
-    pub fn lock_round(ctx: Context<LockRound>) -> Result<()> {
-        round::handle_lock_round(ctx)
+    /// Closes betting. Crown names its champion pool (`subject`); the race records both category caps (a, b).
+    pub fn lock_round(ctx: Context<KeeperRound>, a: i64, b: i64, subject: Pubkey, lock_hash: [u8; 32]) -> Result<()> {
+        round::handle_lock_round(ctx, a, b, subject, lock_hash)
     }
 
-    pub fn settle_round(ctx: Context<SettleRound>) -> Result<()> {
-        round::handle_settle_round(ctx)
+    /// The keeper's CoinGecko report at close (the count, the race's caps, or Crown's top pools); the program
+    /// applies the market's rule, settles the money and reveals the pool.
+    pub fn settle_round(ctx: Context<SettleRound>, a: i64, b: i64, top: Vec<Pubkey>, close_hash: [u8; 32]) -> Result<()> {
+        round::handle_settle_round(ctx, a, b, top, close_hash)
     }
 
     pub fn close_round(ctx: Context<CloseRound>) -> Result<()> {

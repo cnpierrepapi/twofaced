@@ -2,8 +2,10 @@ use anchor_lang::prelude::*;
 
 #[constant]
 pub const CONFIG_SEED: &[u8] = b"config";
+/// "table", not "slot" (6 Dec): the CoinGecko tables live at brand-new addresses, so nothing can land on an
+/// old devnet account (some are stuck on the rollup).
 #[constant]
-pub const SLOT_SEED: &[u8] = b"slot";
+pub const SLOT_SEED: &[u8] = b"table";
 #[constant]
 pub const POOL_SEED: &[u8] = b"pool";
 #[constant]
@@ -18,9 +20,9 @@ pub const NATIVE_MINT: Pubkey = pubkey!("So1111111111111111111111111111111111111
 
 /// Round slots per market, reused round after round (created and delegated once).
 pub const SLOTS_PER_MARKET: u8 = 4;
-/// Slots per table set (one stake token): 3 markets x 4 slots. slot_id = set * 12 + market * 4 + index.
+/// Slots per table set (one stake token): 5 markets x 4 slots. slot_id = set * 20 + market * 4 + index.
 pub const SLOTS_PER_SET: u16 = MARKET_COUNT as u16 * SLOTS_PER_MARKET as u16;
-/// Table sets allowed (devnet runs 2: test-USDC 0-11, SOL 12-23; mainnet the same with real USDC).
+/// Table sets allowed (slot ids 0-79). Each network runs 2: one wrapped-SOL set and one USDC set.
 pub const MAX_TABLE_SETS: u16 = 4;
 /// Players per round in v1 (roster and pool arrays are fixed size).
 pub const MAX_PLAYERS: usize = 32;
@@ -29,32 +31,49 @@ pub const MAX_CHALLENGES: usize = 3;
 /// Marks an empty challenge slot.
 pub const NO_TARGET: u8 = u8::MAX;
 
-/// Oldest oracle price accepted at lock and close.
-pub const MAX_PRICE_AGE_SECONDS: u64 = 60;
-/// MagicBlock's pricing oracle program: owner of every feed account on the rollup.
-pub const PRICE_ORACLE_PROGRAM_ID: Pubkey = pubkey!("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
+/// Markets (6 Dec, PLAN 14): every one is settled by CoinGecko data the keeper reports, with a fingerprint
+/// (sha256) of the raw snapshot it came from. Side 1 / side 2 per market:
+///   0 Births next hour      OVER / UNDER   count of new Solana pools in the hour after lock
+///   1 $100 club             OVER / UNDER   pools born in the hour before lock that trade $100+ in the next hour
+///   2 Crown                 HOLDS / FALLS  is GeckoTerminal's #1 trending Solana pool at lock still in the top list
+///   3 Births next 15 min    OVER / UNDER   count of new Solana pools in the 15 minutes after lock
+///   4 Category race         A / B          Solana Meme vs AI Agents: bigger percent market-cap gain, lock to close
+pub const MARKET_BIRTHS_1H: u8 = 0;
+pub const MARKET_CLUB_100: u8 = 1;
+pub const MARKET_CROWN: u8 = 2;
+pub const MARKET_BIRTHS_15M: u8 = 3;
+pub const MARKET_RACE: u8 = 4;
+pub const MARKET_COUNT: u8 = 5;
 
-/// Markets: id → (feed account, exponent). Feeds are PDAs of the oracle program, seeds
-/// ["price_feed", "pyth-lazer", <lazer id>], all checked live inside the TEE on 3 Dec 2026.
-pub const MARKET_SOL: u8 = 0;
-pub const MARKET_BTC: u8 = 1;
-pub const MARKET_WIF: u8 = 2;
-pub const MARKET_COUNT: u8 = 3;
-pub const SOL_USD_FEED: Pubkey = pubkey!("ENYwebBThHzmzwPLAQvCucUTsjyfBSZdD9ViXksS4jPu"); // lazer 6
-pub const BTC_USD_FEED: Pubkey = pubkey!("71wtTRDY8Gxgw56bXFt2oc6qeAbTxzStdNiC425Z51sr"); // lazer 1
-pub const WIF_USD_FEED: Pubkey = pubkey!("Cy6KSY9DCcJ5HiKL3H4ir6XiSC1PczCCJj7LEe9Y8A7x"); // lazer 10
-/// All three feeds use exponent -8 (from MagicBlock's pyth_lazer_list.json; the account's own
-/// exponent field is not the price scale).
-pub const FEED_EXPONENT: i32 = -8;
+/// How a market decides its winner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarketKind {
+    /// OVER if the count > line, else UNDER (the line reads "line.5", so there is never a tie).
+    OverUnder,
+    /// HOLDS if the pool named at lock is among the pools reported at close.
+    Crown,
+    /// A if A_close / A_lock > B_close / B_lock, B if smaller, equal = void.
+    Race,
+}
 
-pub fn feed_for_market(market: u8) -> Option<Pubkey> {
+pub fn kind_of_market(market: u8) -> Option<MarketKind> {
     match market {
-        MARKET_SOL => Some(SOL_USD_FEED),
-        MARKET_BTC => Some(BTC_USD_FEED),
-        MARKET_WIF => Some(WIF_USD_FEED),
+        MARKET_BIRTHS_1H | MARKET_CLUB_100 | MARKET_BIRTHS_15M => Some(MarketKind::OverUnder),
+        MARKET_CROWN => Some(MarketKind::Crown),
+        MARKET_RACE => Some(MarketKind::Race),
         _ => None,
     }
 }
+
+/// Crown: the most pools the keeper may report at close (the champion HOLDS if it is any of them).
+/// 3 = "still in the top 3" (the 6 Dec sample: 46% held over 5 minutes; "still #1" held 17%).
+pub const CROWN_TOP_N: usize = 3;
+
+/// Seconds the keeper has after lock_ts to lock. Later, lock is refused and settle voids the round.
+pub const LOCK_WINDOW_SECONDS: i64 = 60;
+/// Seconds the keeper has after close_ts to settle (an hourly census is 100-150 CoinGecko pages, ~30-75 s).
+/// Later, settle voids the round whatever the report says.
+pub const SETTLE_WINDOW_SECONDS: i64 = 300;
 
 /// Bet limits are per table (init_slot). His call 5 Dec: the lowest possible minimum (1 base unit)
 /// and no maximum, for both SOL and USDC.
@@ -62,7 +81,7 @@ pub const DEFAULT_MIN_BET: u64 = 1;
 pub const DEFAULT_MAX_BET: u64 = u64::MAX;
 pub const DEFAULT_FEE_BPS: u16 = 300;
 
-/// slot_id -> market. Works for every table set (slot_id 0-11, 12-23, ...).
+/// slot_id -> market. Works for every table set (slot_id 0-19, 20-39, ...).
 pub fn market_of_slot(slot_id: u16) -> u8 {
     ((slot_id / SLOTS_PER_MARKET as u16) % MARKET_COUNT as u16) as u8
 }

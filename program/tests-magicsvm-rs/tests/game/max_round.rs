@@ -28,17 +28,16 @@ fn t41b_a_full_round_with_96_challenges_settles_in_one_transaction() {
     for &(c, t, lie) in &challenges {
         g.challenge(&ps[c], t as u8, lie);
     }
-    g.lock_at(PRICE_100);
+    g.lock_now();
     g.set_time(CLOSE);
-    g.set_feed(&sol_feed(), PRICE_100 + 50, CLOSE);
     let k = g.keeper.insecure_clone();
-    let settle = g.ix_settle(&k.pubkey(), &sol_feed());
+    let settle = g.ix_settle(&k.pubkey(), LINE + 50, 0, vec![], H_CLOSE);
     let used = try_send_cu(&mut g.svm, Ephemeral, &[&k], &[compute_limit_ix(1_400_000), settle])
         .unwrap_or_else(|(e, logs)| panic!("settle failed: {e:?}\n{logs:#?}"));
     println!("settle_round, 32 players + 96 challenges: {used} compute units (limit 1,400,000)");
     assert!(used <= 1_400_000);
 
-    let want = expected(&plans, &challenges, PRICE_100, PRICE_100 + 50);
+    let want = expected(&plans, &challenges, LINE, LINE + 50);
     let pool = g.pool();
     for (i, b) in want.bets.iter().enumerate() {
         assert_eq!(pool.final_payout[i], b.final_payout, "player {i}");

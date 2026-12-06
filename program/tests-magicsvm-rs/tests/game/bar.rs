@@ -45,7 +45,7 @@ fn t20_lock_publishes_whatever_is_pending() {
     let ps = g.players(2, 50 * USD);
     g.bet(&ps[0], UP, DOWN, 10 * USD);
     g.bet(&ps[1], DOWN, UP, 4 * USD);
-    g.lock_at(PRICE_100);
+    g.lock_now();
     let slot = g.slot();
     assert_eq!((slot.visible_up, slot.visible_down), (10 * USD, 4 * USD));
     assert_eq!(g.pool().pending_count, 0);

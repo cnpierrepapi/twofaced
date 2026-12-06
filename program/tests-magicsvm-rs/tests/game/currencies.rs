@@ -8,11 +8,11 @@ use solana_keypair::Keypair;
 use solana_signer::Signer;
 use twofaced::state::RoundStatus;
 
-/// The first SOL table: set 1, SOL market, index 0.
-const SOL_TABLE: u16 = 12;
+/// The first SOL table: set 1, Births-next-hour market, index 0 (sets are 20 tables wide: 5 markets x 4).
+const SOL_TABLE: u16 = 20;
 const LAMPORTS: u64 = 1_000_000_000;
 
-/// Game::new() (USDC table 0) plus a SOL table at slot 12 with his limits (1 lamport, no max),
+/// Game::new() (USDC table 0) plus a SOL table at slot 20 with his limits (1 lamport, no max),
 /// helpers pointed at the SOL table.
 fn with_sol_table() -> Game {
     let mut g = Game::new();
@@ -28,7 +28,7 @@ fn t61_each_table_carries_its_own_token_and_limits() {
     let slot = g.slot();
     assert_eq!(ad(slot.mint), g.wsol);
     assert_eq!((slot.min_bet, slot.max_bet), (1, u64::MAX));
-    assert_eq!((slot.slot_id, slot.market, slot.slot_index), (SOL_TABLE, twofaced::MARKET_SOL, 0));
+    assert_eq!((slot.slot_id, slot.market, slot.slot_index), (SOL_TABLE, twofaced::MARKET_BIRTHS_1H, 0));
     assert_eq!(slot.status, RoundStatus::Free);
     assert_eq!(g.escrow(), 0);
 
@@ -37,9 +37,11 @@ fn t61_each_table_carries_its_own_token_and_limits() {
     assert_eq!(ad(g.slot().mint), g.usdc);
     assert_eq!((g.slot().min_bet, g.slot().max_bet), (TEST_MIN, TEST_MAX));
 
-    // set 1 maps onto the same three markets
-    assert_eq!(twofaced::market_of_slot(16), twofaced::MARKET_BTC);
-    assert_eq!(twofaced::market_of_slot(23), twofaced::MARKET_WIF);
+    // set 1 maps onto the same five markets
+    assert_eq!(twofaced::market_of_slot(24), twofaced::MARKET_CLUB_100);
+    assert_eq!(twofaced::market_of_slot(28), twofaced::MARKET_CROWN);
+    assert_eq!(twofaced::market_of_slot(32), twofaced::MARKET_BIRTHS_15M);
+    assert_eq!(twofaced::market_of_slot(39), twofaced::MARKET_RACE);
 }
 
 #[test]
@@ -104,8 +106,8 @@ fn t64_a_full_wrapped_sol_round_pays_exactly() {
     let challenges = [(1usize, 0usize, true)];
     let treasury_before = g.tokens_of(&g.treasury.pubkey(), &wsol);
 
-    g.play_round(&ps, &plans, &challenges, PRICE_100, PRICE_100 - 1);
-    let want = expected(&plans, &challenges, PRICE_100, PRICE_100 - 1);
+    g.play_round(&ps, &plans, &challenges, LINE, LINE - 1);
+    let want = expected(&plans, &challenges, LINE, LINE - 1);
     let pool = g.pool();
     for (i, b) in want.bets.iter().enumerate() {
         assert_eq!(pool.final_payout[i], b.final_payout, "payout {i}");
@@ -136,16 +138,16 @@ fn t65_profit_is_counted_per_currency() {
     // USDC round: I win $10 (other loses $10, fee 3% of $20 capped at the losing side)
     g.use_table(SLOT_ID);
     let usdc_plans = [plan(UP, UP, 10 * USD), plan(DOWN, DOWN, 10 * USD)];
-    g.play_round(&[me.insecure_clone(), other.insecure_clone()], &usdc_plans, &[], PRICE_100, PRICE_100 + 1);
+    g.play_round(&[me.insecure_clone(), other.insecure_clone()], &usdc_plans, &[], LINE, LINE + 1);
     g.pay_all();
-    let usdc_want = expected(&usdc_plans, &[], PRICE_100, PRICE_100 + 1);
+    let usdc_want = expected(&usdc_plans, &[], LINE, LINE + 1);
 
     // SOL round: I lose 0.05 SOL
     g.use_table(SOL_TABLE);
     let sol_plans = [plan(UP, UP, 50_000_000), plan(DOWN, DOWN, 30_000_000)];
-    g.play_round(&[me.insecure_clone(), other.insecure_clone()], &sol_plans, &[], PRICE_100, PRICE_100 - 1);
+    g.play_round(&[me.insecure_clone(), other.insecure_clone()], &sol_plans, &[], LINE, LINE - 1);
     g.pay_all();
-    let sol_want = expected(&sol_plans, &[], PRICE_100, PRICE_100 - 1);
+    let sol_want = expected(&sol_plans, &[], LINE, LINE - 1);
 
     let profile = g.profile(&me.pubkey());
     assert_eq!(profile.rounds, 2);
@@ -168,8 +170,8 @@ fn t66_huge_stakes_settle_to_the_unit() {
     let ps: Vec<Keypair> = (0..4).map(|_| g.player_with(&usdc, big)).collect();
     let plans = [plan(UP, UP, big), plan(UP, DOWN, big - 7), plan(DOWN, DOWN, 3), plan(DOWN, UP, big / 3)];
     let challenges = [(0usize, 1usize, true), (2, 3, false)];
-    g.play_round(&ps, &plans, &challenges, PRICE_100, PRICE_100 + 1);
-    let want = expected(&plans, &challenges, PRICE_100, PRICE_100 + 1);
+    g.play_round(&ps, &plans, &challenges, LINE, LINE + 1);
+    let want = expected(&plans, &challenges, LINE, LINE + 1);
     let pool = g.pool();
     for (i, b) in want.bets.iter().enumerate() {
         assert_eq!(pool.final_payout[i], b.final_payout, "payout {i}");
@@ -200,7 +202,7 @@ fn t68_the_fee_goes_to_the_treasury_account_in_the_tables_token() {
     let mut g = with_sol_table();
     let wsol = g.wsol;
     let ps: Vec<Keypair> = (0..2).map(|_| g.player_with(&wsol, LAMPORTS)).collect();
-    g.play_round(&ps, &[plan(UP, UP, 10_000_000), plan(DOWN, DOWN, 10_000_000)], &[], PRICE_100, PRICE_100 + 1);
+    g.play_round(&ps, &[plan(UP, UP, 10_000_000), plan(DOWN, DOWN, 10_000_000)], &[], LINE, LINE + 1);
     g.pay_all();
     // pointing the fee at the treasury's USDC account is refused
     let keeper = g.keeper.insecure_clone();
@@ -217,7 +219,7 @@ fn t69_a_sol_table_tears_down_and_gives_its_rent_back() {
     let mut g = with_sol_table();
     let wsol = g.wsol;
     let ps: Vec<Keypair> = (0..2).map(|_| g.player_with(&wsol, LAMPORTS)).collect();
-    g.play_round(&ps, &[plan(UP, DOWN, 10_000_000), plan(DOWN, DOWN, 5_000_000)], &[(1, 0, true)], PRICE_100, PRICE_100 - 1);
+    g.play_round(&ps, &[plan(UP, DOWN, 10_000_000), plan(DOWN, DOWN, 5_000_000)], &[(1, 0, true)], LINE, LINE - 1);
     g.pay_all();
     expect_ok(g.try_close(), "close_round");
     let admin = g.admin.insecure_clone();

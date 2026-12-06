@@ -56,7 +56,7 @@ fn t15_nobody_can_read_the_pool_before_settle() {
     for viewer in [None, Some(a.pubkey()), Some(keeper), Some(admin)] {
         assert!(!g.can_read(viewer, &pool), "{viewer:?} read the pool while betting");
     }
-    g.lock_at(PRICE_100);
+    g.lock_now();
     for viewer in [None, Some(a.pubkey()), Some(keeper), Some(admin)] {
         assert!(!g.can_read(viewer, &pool), "{viewer:?} read the pool while locked");
     }
@@ -68,7 +68,7 @@ fn t15_nobody_can_read_the_pool_before_settle() {
 fn t17_settle_reveals_the_pool_to_everyone_and_bets_stay_private() {
     let mut g = Game::new();
     let ps = g.players(2, 50 * USD);
-    g.play_round(&ps, &[plan(UP, DOWN, 10 * USD), plan(DOWN, DOWN, 10 * USD)], &[], PRICE_100, PRICE_100 - 1);
+    g.play_round(&ps, &[plan(UP, DOWN, 10 * USD), plan(DOWN, DOWN, 10 * USD)], &[], LINE, LINE - 1);
     let pool = pool_pda(&slot_pda(SLOT_ID));
     assert!(g.can_read(None, &pool), "the reveal: pool is public after settle");
     let bet_a = bet_pda(&slot_pda(SLOT_ID), &ps[0].pubkey());

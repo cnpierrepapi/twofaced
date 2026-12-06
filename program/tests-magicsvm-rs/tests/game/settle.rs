@@ -11,15 +11,20 @@ fn two_sided(lock: i64, close: i64) -> (Game, Vec<solana_keypair::Keypair>) {
     (g, ps)
 }
 
+/// 6 Dec: OVER/UNDER with a half-point line ("1,800.5"): OVER on 1,801+, UNDER on 1,800 or fewer, never a tie.
 #[test]
-fn t25_up_down_and_flat() {
-    let (g, _) = two_sided(PRICE_100, PRICE_100 + 1);
+fn t25_over_under_and_the_line_edge() {
+    let (g, _) = two_sided(LINE, LINE + 1);
     assert_eq!(g.slot().result, RESULT_UP);
     assert_eq!(g.slot().status, RoundStatus::Settled);
-    let (g, _) = two_sided(PRICE_100, PRICE_100 - 1);
+    let (g, _) = two_sided(LINE, LINE - 1);
     assert_eq!(g.slot().result, RESULT_DOWN);
-    let (g, _) = two_sided(PRICE_100, PRICE_100);
-    assert_eq!(g.slot().result, RESULT_VOID);
+    // exactly on the line is UNDER, not a void
+    let (g, _) = two_sided(LINE, LINE);
+    assert_eq!(g.slot().result, RESULT_DOWN);
+    // a count of 0 is a real answer (UNDER), not missing data
+    let (g, _) = two_sided(LINE, 0);
+    assert_eq!(g.slot().result, RESULT_DOWN);
 }
 
 #[test]
@@ -27,7 +32,7 @@ fn t26_winning_side_with_no_real_money_is_void_with_full_refunds() {
     let mut g = Game::new();
     let ps = g.players(2, 50 * USD);
     // both CALL up, but nobody really backs UP; UP wins
-    g.play_round(&ps, &[plan(UP, DOWN, 10 * USD), plan(UP, DOWN, 30 * USD)], &[], PRICE_100, PRICE_100 + 5);
+    g.play_round(&ps, &[plan(UP, DOWN, 10 * USD), plan(UP, DOWN, 30 * USD)], &[], LINE, LINE + 5);
     let slot = g.slot();
     assert_eq!(slot.result, RESULT_VOID);
     assert_eq!(slot.fee, 0);
@@ -41,7 +46,7 @@ fn t27_winners_split_the_pot_minus_three_percent() {
     let mut g = Game::new();
     let ps = g.players(3, 100 * USD);
     let plans = [plan(UP, UP, 30 * USD), plan(DOWN, UP, 10 * USD), plan(DOWN, DOWN, 60 * USD)];
-    g.play_round(&ps, &plans, &[], PRICE_100, PRICE_100 + 1);
+    g.play_round(&ps, &plans, &[], LINE, LINE + 1);
     // pot 100, fee 3, net 97: A 30/40 = 72.75, B 10/40 = 24.25, C 0
     let slot = g.slot();
     assert_eq!((slot.real_up, slot.real_down, slot.fee, slot.dust), (40 * USD, 60 * USD, 3 * USD, 0));
@@ -59,9 +64,9 @@ fn t28_rounding_dust_goes_to_the_treasury_and_winners_are_never_short_more_than_
     let mut g = Game::new();
     let ps = g.players(3, 100 * USD);
     let plans = [plan(UP, UP, 1_000_001), plan(UP, UP, 2_000_003), plan(DOWN, DOWN, 3_333_333)];
-    let want = expected(&plans, &[], PRICE_100, PRICE_100 + 1);
+    let want = expected(&plans, &[], LINE, LINE + 1);
     assert!(want.dust > 0, "pick amounts that leave dust");
-    g.play_round(&ps, &plans, &[], PRICE_100, PRICE_100 + 1);
+    g.play_round(&ps, &plans, &[], LINE, LINE + 1);
     let slot = g.slot();
     assert_eq!((slot.fee, slot.dust), (want.fee, want.dust));
     let net = (want.pot - want.fee) as u128;
@@ -86,11 +91,11 @@ fn t29_t41_settle_once_pay_once_and_never_before_settle() {
     g.bet(&ps[0], UP, UP, 10 * USD);
     g.bet(&ps[1], DOWN, DOWN, 30 * USD);
     expect_code(g.try_pay(0), code::WRONG_STATE); // before lock
-    g.lock_at(PRICE_100);
+    g.lock_now();
     expect_code(g.try_pay(0), code::WRONG_STATE); // before settle
-    g.settle_at(PRICE_100 + 1);
+    g.settle_at(LINE + 1);
     // settling again (which would also resolve the challenges again) is refused
-    expect_code(g.try_settle(&sol_feed()), code::WRONG_STATE);
+    expect_code(g.try_settle(LINE + 1, 0, vec![]), code::WRONG_STATE);
     expect_ok(g.try_pay(0), "pay");
     expect_code(g.try_pay(0), code::ALREADY_PAID);
     let after_one = g.usdc_of(&ps[0].pubkey());
@@ -102,7 +107,16 @@ fn t30_void_refunds_everyone_in_full_and_takes_no_fee() {
     let mut g = Game::new();
     let ps = g.players(3, 50 * USD);
     let plans = [plan(UP, DOWN, 10 * USD), plan(DOWN, UP, 7 * USD), plan(UP, UP, 1 * USD)];
-    g.play_round(&ps, &plans, &[(0, 1, true), (1, 2, false)], PRICE_100, PRICE_100);
+    // a void with both sides backed and call-outs made: the keeper settles too late (more than 5 minutes)
+    g.open();
+    for (p, b) in ps.iter().zip(&plans) {
+        g.bet(p, b.call, b.real, b.amount);
+    }
+    g.challenge(&ps[0], 1, true);
+    g.challenge(&ps[1], 2, false);
+    g.lock_now();
+    g.set_time(CLOSE + twofaced::SETTLE_WINDOW_SECONDS + 1);
+    expect_ok(g.try_settle(LINE + 1, 0, vec![]), "late settle");
     let slot = g.slot();
     assert_eq!((slot.result, slot.fee, slot.dust), (RESULT_VOID, 0, 0));
     assert_eq!(&g.pool().final_payout[..3], &[10 * USD, 7 * USD, 1 * USD]);

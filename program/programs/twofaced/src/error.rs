@@ -36,12 +36,6 @@ pub enum ErrorCode {
     DuplicateChallenge,
     #[msg("no challenges left this round")]
     TooManyChallenges,
-    #[msg("wrong price feed account")]
-    WrongFeed,
-    #[msg("price is stale")]
-    StalePrice,
-    #[msg("price must be positive")]
-    BadPrice,
     #[msg("too early for this step")]
     TooEarly,
     #[msg("round is not in the right state for this step")]
@@ -54,11 +48,10 @@ pub enum ErrorCode {
     SettlementFailed,
     #[msg("arithmetic overflow")]
     Overflow,
-    #[msg("not implemented yet")]
-    NotImplemented,
-    // Added after NotImplemented so no earlier code number moves.
     #[msg("too late for this step: the round will be voided at settle")]
     TooLate,
     #[msg("fee must be at most 100% and 0 < min bet <= max bet")]
     BadConfig,
+    #[msg("the keeper's report doesn't fit this market's rule")]
+    BadMarketData,
 }

@@ -1,12 +1,9 @@
-//! PROPOSED (3 Dec, not in PLAN yet; drop this module if he says no): a late keeper voids the round.
-//!
-//! The feed only holds the latest price. If the keeper locks or settles long after lock_ts/close_ts,
-//! "the price now" is not the price at the round's time, and a round could be decided on the wrong
-//! number. Rule tested here: lock and settle must happen within 60 s of their time; after that,
-//! lock fails (TooLate) and settle_round voids the round (full refunds, no fee) without a price.
+//! Late keeper (his rule 3 Dec, windows updated 6 Dec for CoinGecko markets): lock must land within 60 s of
+//! lock_ts (TooLate after that), and settle within 5 minutes of close_ts (an hourly census is 100-150 CoinGecko
+//! pages). A late round is voided at settle: full refunds, no fee, whatever the numbers say, and the slot records why.
 
 use crate::common::*;
-use twofaced::state::{RoundStatus, RESULT_VOID};
+use twofaced::state::{RoundStatus, RESULT_UP, RESULT_VOID, VOID_LATE_LOCK, VOID_LATE_SETTLE};
 
 #[test]
 fn late_lock_is_refused_and_settle_voids_the_round() {
@@ -16,46 +13,41 @@ fn late_lock_is_refused_and_settle_voids_the_round() {
     g.bet(&ps[0], UP, UP, 10 * USD);
     g.bet(&ps[1], DOWN, DOWN, 20 * USD);
     g.set_time(LOCK + 61);
-    g.set_feed(&sol_feed(), PRICE_100, LOCK + 61);
-    expect_code(g.try_lock(&sol_feed()), code::TOO_LATE);
+    expect_code(g.try_lock(0, 0, anchor_lang::prelude::Pubkey::default()), code::TOO_LATE);
 
-    expect_ok(g.try_settle(&sol_feed()), "settle a round whose lock was missed");
+    // settle is refused until the lock window has passed, then voids without looking at the report
+    expect_ok(g.try_settle(0, 0, vec![]), "settle a round whose lock was missed");
     let slot = g.slot();
     assert_eq!(slot.status, RoundStatus::Settled);
-    assert_eq!(slot.result, RESULT_VOID);
-    assert_eq!(slot.fee, 0);
-    let pool = g.pool();
-    assert_eq!(&pool.final_payout[..2], &[10 * USD, 20 * USD]);
+    assert_eq!((slot.result, slot.void_reason, slot.fee), (RESULT_VOID, VOID_LATE_LOCK, 0));
+    assert_eq!(&g.pool().final_payout[..2], &[10 * USD, 20 * USD]);
 }
 
 #[test]
-fn late_settle_voids_the_round_whatever_the_price() {
+fn late_settle_voids_the_round_whatever_the_count() {
     let mut g = Game::new();
     g.open();
     let ps = g.players(2, 50 * USD);
     g.bet(&ps[0], UP, UP, 10 * USD);
     g.bet(&ps[1], DOWN, DOWN, 20 * USD);
-    g.lock_at(PRICE_100);
-    g.set_time(CLOSE + 61);
-    g.set_feed(&sol_feed(), PRICE_100 * 2, CLOSE + 61); // UP "won", but too late to know at close
-    expect_ok(g.try_settle(&sol_feed()), "late settle");
+    g.lock_now();
+    g.set_time(CLOSE + twofaced::SETTLE_WINDOW_SECONDS + 1);
+    expect_ok(g.try_settle(LINE * 2, 0, vec![]), "late settle"); // OVER "won", but too late to trust the count
     let slot = g.slot();
-    assert_eq!(slot.result, RESULT_VOID);
-    assert_eq!(slot.fee, 0);
+    assert_eq!((slot.result, slot.void_reason, slot.fee), (RESULT_VOID, VOID_LATE_SETTLE, 0));
     assert_eq!(&g.pool().final_payout[..2], &[10 * USD, 20 * USD]);
 }
 
 #[test]
-fn within_sixty_seconds_is_on_time() {
+fn inside_the_windows_is_on_time() {
     let mut g = Game::new();
     g.open();
-    let p = g.player(50 * USD);
-    g.bet(&p, UP, UP, 10 * USD);
+    let ps = g.players(2, 50 * USD);
+    g.bet(&ps[0], UP, UP, 10 * USD);
+    g.bet(&ps[1], DOWN, DOWN, 20 * USD);
     g.set_time(LOCK + 60);
-    g.set_feed(&sol_feed(), PRICE_100, LOCK + 60);
-    expect_ok(g.try_lock(&sol_feed()), "lock 60 s late");
-    g.set_time(CLOSE + 60);
-    g.set_feed(&sol_feed(), PRICE_100 + 1, CLOSE + 60);
-    expect_ok(g.try_settle(&sol_feed()), "settle 60 s late");
-    assert_eq!(g.slot().result, twofaced::state::RESULT_UP);
+    expect_ok(g.try_lock(0, 0, anchor_lang::prelude::Pubkey::default()), "lock 60 s late");
+    g.set_time(CLOSE + 299);
+    expect_ok(g.try_settle(LINE + 1, 0, vec![]), "settle 299 s late");
+    assert_eq!(g.slot().result, RESULT_UP);
 }

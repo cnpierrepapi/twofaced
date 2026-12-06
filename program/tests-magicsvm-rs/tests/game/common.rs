@@ -1,6 +1,7 @@
 //! Shared harness: MagicSVM (Solana base layer + the private rollup, in one process) with TWO FACED
-//! loaded, a fake USDC, one SOL round slot handed to the rollup, funded players, and a price feed the
-//! test controls. Helper shapes follow MagicBlock's own test-utils (sealed-auction, binary-prediction).
+//! loaded, a fake USDC, one round table handed to the rollup, funded players, and the keeper's
+//! CoinGecko reports (numbers + snapshot fingerprints) under the test's control (6 Dec: CoinGecko
+//! markets replace the Pyth price feeds). Helper shapes follow MagicBlock's own test-utils.
 #![allow(dead_code)]
 
 use anchor_lang::{prelude::Pubkey, system_program, AccountDeserialize, InstructionData, ToAccountMetas};
@@ -47,18 +48,28 @@ pub use magicsvm::TransactionTarget::{Base, Ephemeral};
 
 pub const USD: u64 = 1_000_000;
 pub const START: i64 = 1_800_000_000;
-/// Default round: 15 minutes of betting, 30 minutes of run.
+/// Default round: 15 minutes of betting; settling opens 30 minutes after lock (close_ts).
 pub const LOCK: i64 = START + 900;
 pub const CLOSE: i64 = START + 2_700;
-/// The SOL market's first slot.
+/// Births next hour (an OVER/UNDER market), first table.
 pub const SLOT_ID: u16 = 0;
 pub const FEE_BPS: u16 = 300;
+/// Side 1 / side 2 (OVER/UNDER, HOLDS/FALLS, category A/B).
 pub const UP: u8 = SIDE_UP;
 pub const DOWN: u8 = SIDE_DOWN;
-/// $100.00 at exponent -8.
-pub const PRICE_100: i64 = 10_000_000_000;
+/// The default OVER/UNDER line: OVER wins on 1,801 or more ("1,800.5").
+pub const LINE: i64 = 1_800;
+/// Snapshot fingerprints the keeper reports at open / lock / settle (any 32 bytes in tests).
+pub const H_OPEN: [u8; 32] = [0x0a; 32];
+pub const H_LOCK: [u8; 32] = [0x1b; 32];
+pub const H_CLOSE: [u8; 32] = [0x2c; 32];
+/// First table of each market in set 0 (slot_id = set * 20 + market * 4 + index).
+pub const BIRTHS_1H_TABLE: u16 = 0;
+pub const CLUB_TABLE: u16 = 4;
+pub const CROWN_TABLE: u16 = 8;
+pub const BIRTHS_15M_TABLE: u16 = 12;
+pub const RACE_TABLE: u16 = 16;
 const MINT_SIZE: usize = 82;
-const FEED_LEN: usize = 134;
 
 /// The program's ErrorCode (Anchor adds 6000), plus the Anchor and token errors the tests expect.
 pub mod code {
@@ -78,17 +89,18 @@ pub mod code {
     pub const SELF_CHALLENGE: u32 = 6014;
     pub const DUPLICATE_CHALLENGE: u32 = 6015;
     pub const TOO_MANY_CHALLENGES: u32 = 6016;
-    pub const WRONG_FEED: u32 = 6017;
-    pub const STALE_PRICE: u32 = 6018;
-    pub const BAD_PRICE: u32 = 6019;
-    pub const TOO_EARLY: u32 = 6020;
-    pub const WRONG_STATE: u32 = 6021;
-    pub const ALREADY_PAID: u32 = 6022;
-    pub const UNPAID_PLAYERS: u32 = 6023;
-    /// PROPOSED (3 Dec), not in error.rs yet: appended after NotImplemented so no code moves.
-    pub const TOO_LATE: u32 = 6027;
+    // 6 Dec: the Pyth errors (WrongFeed, StalePrice, BadPrice) and NotImplemented are gone; codes renumbered
+    // (fresh program, fresh tables).
+    pub const TOO_EARLY: u32 = 6017;
+    pub const WRONG_STATE: u32 = 6018;
+    pub const ALREADY_PAID: u32 = 6019;
+    pub const UNPAID_PLAYERS: u32 = 6020;
+    /// Lock more than 60 s after lock_ts.
+    pub const TOO_LATE: u32 = 6023;
     /// Table limits that make no sense (min 0 or min > max).
-    pub const BAD_CONFIG: u32 = 6028;
+    pub const BAD_CONFIG: u32 = 6024;
+    /// The keeper's report doesn't fit the market's rule (e.g. Crown without a pool, a race value of 0 at lock).
+    pub const BAD_MARKET_DATA: u32 = 6025;
     /// Anchor: the account is owned by a different program (e.g. still delegated).
     pub const ACCOUNT_OWNED_BY_WRONG_PROGRAM: u32 = 3007;
     /// Anchor: a seeds constraint was violated.
@@ -155,18 +167,6 @@ pub fn eata(owner: &Address, mint: &Address) -> Address {
     Address::find_program_address(&[owner.as_ref(), mint.as_ref()], &ESPL_TOKEN_PROGRAM_ID).0
 }
 
-pub fn sol_feed() -> Address {
-    ad(twofaced::SOL_USD_FEED)
-}
-
-pub fn btc_feed() -> Address {
-    ad(twofaced::BTC_USD_FEED)
-}
-
-pub fn oracle_program() -> Address {
-    ad(twofaced::PRICE_ORACLE_PROGRAM_ID)
-}
-
 // ---------------------------------------------------------------- raw instructions
 
 pub fn ix(data: impl InstructionData, accounts: impl ToAccountMetas) -> Instruction {
@@ -223,17 +223,6 @@ fn mint_to_ix(mint: Address, destination: Address, authority: Address, amount: u
         ],
         data,
     }
-}
-
-/// A feed account laid out like MagicBlock's live ones (see oracle.rs).
-pub fn feed_account(feed: &Address, price: i64, publish_ts: i64, owner: Address) -> StockAccount {
-    let mut data = vec![0u8; FEED_LEN];
-    data[twofaced::oracle::VERIFICATION_OFFSET] = twofaced::oracle::VERIFICATION_FULL;
-    data[twofaced::oracle::FEED_ID_OFFSET..twofaced::oracle::FEED_ID_OFFSET + 32].copy_from_slice(feed.as_ref());
-    data[twofaced::oracle::PRICE_OFFSET..twofaced::oracle::PRICE_OFFSET + 8].copy_from_slice(&price.to_le_bytes());
-    data[twofaced::oracle::PUBLISH_TIME_OFFSET..twofaced::oracle::PUBLISH_TIME_OFFSET + 8]
-        .copy_from_slice(&publish_ts.to_le_bytes());
-    StockAccount { lamports: LAMPORTS_PER_SOL, data, owner, executable: false, rent_epoch: 0 }
 }
 
 // ---------------------------------------------------------------- sending
@@ -333,14 +322,22 @@ pub fn native_mint() -> Address {
 }
 
 impl Game {
-    /// Config, one SOL slot set up and delegated, its pool made private, the treasury's rollup USDC
-    /// account opened (holds 1 base unit), and SOL at $100 published at START.
+    /// Config, one Births-next-hour table set up and delegated, its pool made private, and the treasury's
+    /// rollup USDC account opened (holds 1 base unit).
     pub fn new() -> Self {
         let mut game = Self::bare();
         game.init_config();
         game.setup_slot(SLOT_ID);
-        game.set_feed(&sol_feed(), PRICE_100, START);
-        game.set_feed(&btc_feed(), PRICE_100, START);
+        game
+    }
+
+    /// Game::new() plus a USDC table for another market, with every helper pointed at it.
+    pub fn with_table(slot_id: u16) -> Self {
+        let mut game = Self::new();
+        if slot_id != SLOT_ID {
+            game.setup_slot(slot_id);
+        }
+        game.use_table(slot_id);
         game
     }
 
@@ -444,12 +441,7 @@ impl Game {
         self.mint = ad(self.slot().mint);
     }
 
-    /// The price feed of the current table's market.
-    pub fn feed(&self) -> Address {
-        ad(twofaced::feed_for_market(twofaced::market_of_slot(self.slot_id)).expect("market"))
-    }
-
-    // ---- clock + oracle
+    // ---- clock
 
     pub fn set_time(&mut self, ts: i64) {
         let mut clock = self.svm.base().get_sysvar::<Clock>();
@@ -459,12 +451,6 @@ impl Game {
 
     pub fn now(&self) -> i64 {
         self.svm.base().get_sysvar::<Clock>().unix_timestamp
-    }
-
-    /// Writes a feed on the base layer; the rollup reads it from there (read-only, not delegated).
-    pub fn set_feed(&mut self, feed: &Address, price: i64, publish_ts: i64) {
-        let account = feed_account(feed, price, publish_ts, oracle_program());
-        self.svm.set_account(*feed, account).expect("set feed");
     }
 
     // ---- players
@@ -540,16 +526,41 @@ impl Game {
 
     // ---- round steps (keeper unless said otherwise)
 
-    pub fn try_open(&mut self, lock_ts: i64, close_ts: i64) -> TxResult {
+    /// The current table's market (0 Births 1h, 1 $100 club, 2 Crown, 3 Births 15m, 4 Category race).
+    pub fn market(&self) -> u8 {
+        twofaced::market_of_slot(self.slot_id)
+    }
+
+    /// OVER/UNDER markets take a line at open; Crown and the race take 0.
+    pub fn default_line(&self) -> i64 {
+        match self.market() {
+            twofaced::MARKET_CROWN | twofaced::MARKET_RACE => 0,
+            _ => LINE,
+        }
+    }
+
+    pub fn try_open_with(&mut self, lock_ts: i64, close_ts: i64, line: i64, open_hash: [u8; 32]) -> TxResult {
         let k = self.keeper.insecure_clone();
-        let i = self.ix_open(&k.pubkey(), lock_ts, close_ts);
+        let i = self.ix_open(&k.pubkey(), lock_ts, close_ts, line, open_hash);
         try_send(&mut self.svm, Ephemeral, &[&k], &[i])
     }
 
-    /// Opens the default round (now = START unless the test moved the clock).
+    /// open_round with the market's default line.
+    pub fn try_open(&mut self, lock_ts: i64, close_ts: i64) -> TxResult {
+        let line = self.default_line();
+        self.try_open_with(lock_ts, close_ts, line, H_OPEN)
+    }
+
+    /// Opens the default round (now = START unless the test moved the clock) with the market's default line.
     pub fn open(&mut self) {
+        let line = self.default_line();
+        self.open_line(line);
+    }
+
+    /// Opens the default round with this line.
+    pub fn open_line(&mut self, line: i64) {
         let now = self.now();
-        expect_ok(self.try_open(now + 900, now + 2_700), "open_round");
+        expect_ok(self.try_open_with(now + 900, now + 2_700, line, H_OPEN), "open_round");
     }
 
     /// place_bet + protect_bet in one transaction, as the app sends them.
@@ -578,34 +589,34 @@ impl Game {
         try_send(&mut self.svm, Ephemeral, &[&k], &[i])
     }
 
-    pub fn try_lock(&mut self, feed: &Address) -> TxResult {
+    /// lock_round with the keeper's report at lock: two numbers (the race's category caps), the subject (Crown's
+    /// champion pool) and the lock snapshot's fingerprint.
+    pub fn try_lock(&mut self, a: i64, b: i64, subject: Pubkey) -> TxResult {
         let k = self.keeper.insecure_clone();
-        let i = self.ix_lock(&k.pubkey(), feed);
+        let i = self.ix_lock(&k.pubkey(), a, b, subject, H_LOCK);
         try_send(&mut self.svm, Ephemeral, &[&k], &[i])
     }
 
-    /// Moves the clock to the round's lock time, publishes `price` there, and locks.
-    pub fn lock_at(&mut self, price: i64) {
+    /// Moves the clock to the round's lock time and locks an OVER/UNDER round (nothing to report at lock).
+    pub fn lock_now(&mut self) {
         let lock_ts = self.slot().lock_ts;
-        let feed = self.feed();
         self.set_time(lock_ts);
-        self.set_feed(&feed, price, lock_ts);
-        expect_ok(self.try_lock(&feed), "lock_round");
+        expect_ok(self.try_lock(0, 0, Pubkey::default()), "lock_round");
     }
 
-    pub fn try_settle(&mut self, feed: &Address) -> TxResult {
+    /// settle_round with the keeper's report at close: two numbers (the count, or the race's caps), the top
+    /// pools (Crown) and the close snapshot's fingerprint.
+    pub fn try_settle(&mut self, a: i64, b: i64, top: Vec<Pubkey>) -> TxResult {
         let k = self.keeper.insecure_clone();
-        let i = self.ix_settle(&k.pubkey(), feed);
+        let i = self.ix_settle(&k.pubkey(), a, b, top, H_CLOSE);
         try_send(&mut self.svm, Ephemeral, &[&k], &[compute_limit_ix(1_400_000), i])
     }
 
-    /// Moves the clock to the round's close time, publishes `price` there, and settles.
-    pub fn settle_at(&mut self, price: i64) {
+    /// Moves the clock to the round's close time and settles an OVER/UNDER round on `count`.
+    pub fn settle_at(&mut self, count: i64) {
         let close_ts = self.slot().close_ts;
-        let feed = self.feed();
         self.set_time(close_ts);
-        self.set_feed(&feed, price, close_ts);
-        expect_ok(self.try_settle(&feed), "settle_round");
+        expect_ok(self.try_settle(count, 0, vec![]), "settle_round");
     }
 
     pub fn try_pay(&mut self, index: u8) -> TxResult {
@@ -659,25 +670,26 @@ impl Game {
         self.svm.get_account(address).filter(|a| a.lamports > 0).map(|a| a.owner)
     }
 
-    /// Opens a round, places every planned bet (player i = roster index i), makes the challenges
-    /// (challenger, target, says_lie), locks at `lock_price` and settles at `close_price`.
+    /// An OVER/UNDER round: opens with `line`, places every planned bet (player i = roster index i), makes the
+    /// challenges (challenger, target, says_lie), locks, and settles on `count` (OVER = side 1 wins if
+    /// count > line, else UNDER = side 2).
     pub fn play_round(
         &mut self,
         players: &[Keypair],
         plans: &[Plan],
         challenges: &[(usize, usize, bool)],
-        lock_price: i64,
-        close_price: i64,
+        line: i64,
+        count: i64,
     ) {
-        self.open();
+        self.open_line(line);
         for (p, b) in players.iter().zip(plans) {
             self.bet(p, b.call, b.real, b.amount);
         }
         for &(c, t, lie) in challenges {
             self.challenge(&players[c], t as u8, lie);
         }
-        self.lock_at(lock_price);
-        self.settle_at(close_price);
+        self.lock_now();
+        self.settle_at(count);
     }
 
     // ---- reading state ("god view": straight from the ledgers, ignoring permissions)
@@ -885,10 +897,10 @@ impl Game {
         }
     }
 
-    pub fn ix_open(&self, keeper: &Address, lock_ts: i64, close_ts: i64) -> Instruction {
+    pub fn ix_open(&self, keeper: &Address, lock_ts: i64, close_ts: i64, line: i64, open_hash: [u8; 32]) -> Instruction {
         let pool = pool_pda(&slot_pda(self.slot_id));
         ix(
-            instruction::OpenRound { lock_ts, close_ts },
+            instruction::OpenRound { lock_ts, close_ts, line, open_hash },
             accounts::OpenRound {
                 round: self.keeper_round(keeper),
                 pool_permission: pk(&permission_pda(&pool)),
@@ -903,20 +915,16 @@ impl Game {
         ix(instruction::PublishSplit {}, self.keeper_round(keeper))
     }
 
-    pub fn ix_lock(&self, keeper: &Address, feed: &Address) -> Instruction {
-        ix(
-            instruction::LockRound {},
-            accounts::LockRound { round: self.keeper_round(keeper), price_feed: pk(feed) },
-        )
+    pub fn ix_lock(&self, keeper: &Address, a: i64, b: i64, subject: Pubkey, lock_hash: [u8; 32]) -> Instruction {
+        ix(instruction::LockRound { a, b, subject, lock_hash }, self.keeper_round(keeper))
     }
 
-    pub fn ix_settle(&self, keeper: &Address, feed: &Address) -> Instruction {
+    pub fn ix_settle(&self, keeper: &Address, a: i64, b: i64, top: Vec<Pubkey>, close_hash: [u8; 32]) -> Instruction {
         let pool = pool_pda(&slot_pda(self.slot_id));
         ix(
-            instruction::SettleRound {},
+            instruction::SettleRound { a, b, top, close_hash },
             accounts::SettleRound {
                 round: self.keeper_round(keeper),
-                price_feed: pk(feed),
                 pool_permission: pk(&permission_pda(&pool)),
                 permission_program: pk(&PERMISSION_PROGRAM_ID),
                 ephemeral_vault: pk(&EPHEMERAL_VAULT_ID),
@@ -1084,8 +1092,9 @@ fn side(s: u8) -> Side {
     }
 }
 
-/// What settlement.rs (21 unit tests + fuzz) says this round must pay. The on-chain round must match it.
-pub fn expected(plans: &[Plan], challenges: &[(usize, usize, bool)], lock_price: i64, close_price: i64) -> settlement::Settlement {
+/// What settlement.rs (21 unit tests + fuzz) says an OVER/UNDER round with this line and count must pay.
+/// The on-chain round must match it. OVER (side 1) wins on count > line, else UNDER (side 2): no ties.
+pub fn expected(plans: &[Plan], challenges: &[(usize, usize, bool)], line: i64, count: i64) -> settlement::Settlement {
     let bets: Vec<BetIn> = plans
         .iter()
         .map(|p| BetIn { amount: p.amount, real: side(p.real), call: side(p.call) })
@@ -1094,13 +1103,7 @@ pub fn expected(plans: &[Plan], challenges: &[(usize, usize, bool)], lock_price:
         .iter()
         .map(|&(c, t, lie)| ChallengeIn { challenger: c, target: t, says_lie: lie })
         .collect();
-    let outcome = if close_price > lock_price {
-        Outcome::Up
-    } else if close_price < lock_price {
-        Outcome::Down
-    } else {
-        Outcome::Flat
-    };
+    let outcome = if count > line { Outcome::Up } else { Outcome::Down };
     settlement::settle(&bets, &chs, outcome, FEE_BPS as u64).expect("pure settlement")
 }
 

@@ -14,13 +14,13 @@ fn base_plans() -> [Plan; 4] {
 fn play(plans: &[Plan], challenges: &[(usize, usize, bool)], close: i64) -> (Game, Vec<Keypair>) {
     let mut g = Game::new();
     let ps = g.players(plans.len(), 100 * USD);
-    g.play_round(&ps, plans, challenges, PRICE_100, close);
+    g.play_round(&ps, plans, challenges, LINE, close);
     (g, ps)
 }
 
 /// The on-chain round matches the pure math, player by player and challenge by challenge.
 fn assert_matches_math(g: &Game, plans: &[Plan], challenges: &[(usize, usize, bool)], close: i64) {
-    let want = expected(plans, challenges, PRICE_100, close);
+    let want = expected(plans, challenges, LINE, close);
     let slot = g.slot();
     let pool = g.pool();
     assert_eq!((slot.fee, slot.dust, slot.real_up, slot.real_down), (want.fee, want.dust, want.real_up, want.real_down));
@@ -73,22 +73,22 @@ fn t32_challenge_rules() {
 fn t33_a_right_read_takes_the_targets_profit() {
     // C (winner, profit 9.40) calls B's UP a LIE: right, so C takes B's 9.40
     let ch = [(2, 1, true)];
-    let (g, _) = play(&base_plans(), &ch, PRICE_100 - 1);
+    let (g, _) = play(&base_plans(), &ch, LINE - 1);
     let pool = g.pool();
     assert_eq!(&pool.final_payout[..4], &[0, 10 * USD, 28_800_000, 0]);
     assert_eq!((pool.challenge_right[2][0], pool.challenge_moved[2][0]), (1, 9_400_000));
-    assert_matches_math(&g, &base_plans(), &ch, PRICE_100 - 1);
+    assert_matches_math(&g, &base_plans(), &ch, LINE - 1);
 }
 
 #[test]
 fn t34_a_wrong_read_gives_your_profit_to_the_target() {
     // B (winner, profit 9.40) calls C's honest DOWN a LIE: wrong, so C takes B's 9.40
     let ch = [(1, 2, true)];
-    let (g, _) = play(&base_plans(), &ch, PRICE_100 - 1);
+    let (g, _) = play(&base_plans(), &ch, LINE - 1);
     let pool = g.pool();
     assert_eq!(&pool.final_payout[..4], &[0, 10 * USD, 28_800_000, 0]);
     assert_eq!((pool.challenge_right[1][0], pool.challenge_moved[1][0]), (0, 9_400_000));
-    assert_matches_math(&g, &base_plans(), &ch, PRICE_100 - 1);
+    assert_matches_math(&g, &base_plans(), &ch, LINE - 1);
 }
 
 /// X says UP, backs DOWN $40; Y DOWN $30; Z DOWN $10; W UP $20. DOWN wins: pot 100, fee 3, net 97.
@@ -101,10 +101,10 @@ fn three_readers() -> [Plan; 4] {
 fn t35_right_readers_split_a_profit_by_bet_size() {
     // Y and Z both call X a LIE: X's 8.50 splits 30:10 → Y 6.375, Z 2.125. X keeps exactly the stake.
     let ch = [(1, 0, true), (2, 0, true)];
-    let (g, _) = play(&three_readers(), &ch, PRICE_100 - 1);
+    let (g, _) = play(&three_readers(), &ch, LINE - 1);
     let pool = g.pool();
     assert_eq!(&pool.final_payout[..4], &[40 * USD, 42_750_000, 14_250_000, 0]);
-    assert_matches_math(&g, &three_readers(), &ch, PRICE_100 - 1);
+    assert_matches_math(&g, &three_readers(), &ch, LINE - 1);
 }
 
 #[test]
@@ -112,20 +112,20 @@ fn t36_one_bad_reader_pays_everyone_they_misread_by_bet_size() {
     // R DOWN $20 calls both S ($30) and T ($10) liars; both were honest. R's profit splits 30:10.
     let plans = [plan(DOWN, DOWN, 20 * USD), plan(DOWN, DOWN, 30 * USD), plan(DOWN, DOWN, 10 * USD), plan(UP, UP, 40 * USD)];
     let ch = [(0, 1, true), (0, 2, true)];
-    let (g, _) = play(&plans, &ch, PRICE_100 - 1);
+    let (g, _) = play(&plans, &ch, LINE - 1);
     let pool = g.pool();
     let (to_s, to_t) = (pool.challenge_moved[0][0], pool.challenge_moved[0][1]);
     assert!(to_s > 0 && to_t > 0);
     assert!(to_s.abs_diff(3 * to_t) <= 3, "split by bet size 30:10 ({to_s} vs {to_t})");
     assert_eq!(pool.final_payout[0], pool.profit[0] + 20 * USD - to_s - to_t);
-    assert_matches_math(&g, &plans, &ch, PRICE_100 - 1);
+    assert_matches_math(&g, &plans, &ch, LINE - 1);
 }
 
 #[test]
 fn t37_a_claimant_with_no_profit_takes_nothing_but_still_scores_the_read() {
     // A lost (profit 0) and calls B's UP a LIE: right, but matched profit caps A at 0.
     let ch = [(0, 1, true)];
-    let (mut g, ps) = play(&base_plans(), &ch, PRICE_100 - 1);
+    let (mut g, ps) = play(&base_plans(), &ch, LINE - 1);
     let pool = g.pool();
     assert_eq!((pool.challenge_right[0][0], pool.challenge_moved[0][0]), (1, 0));
     assert_eq!(&pool.final_payout[..4], &[0, 19_400_000, 19_400_000, 0]);
@@ -138,8 +138,8 @@ fn t37_a_claimant_with_no_profit_takes_nothing_but_still_scores_the_read() {
 fn t38_challenge_order_does_not_matter() {
     let first = [(1, 0, true), (2, 0, true), (0, 1, false)];
     let second = [(0, 1, false), (2, 0, true), (1, 0, true)];
-    let (g1, _) = play(&three_readers(), &first, PRICE_100 - 1);
-    let (g2, _) = play(&three_readers(), &second, PRICE_100 - 1);
+    let (g1, _) = play(&three_readers(), &first, LINE - 1);
+    let (g2, _) = play(&three_readers(), &second, LINE - 1);
     assert_eq!(g1.pool().final_payout, g2.pool().final_payout);
 }
 
@@ -165,19 +165,20 @@ fn t39_t40_fuzz_stakes_are_safe_and_money_is_conserved() {
                 }
             }
         }
+        // counts: exactly on the line (UNDER), above it (OVER), or anywhere from 0 to just under it (UNDER)
         let close = match rng.below(5) {
-            0 => PRICE_100,
-            1 | 2 => PRICE_100 + 1 + rng.below(1_000_000) as i64,
-            _ => PRICE_100 - 1 - rng.below(1_000_000) as i64,
+            0 => LINE,
+            1 | 2 => LINE + 1 + rng.below(1_000_000) as i64,
+            _ => rng.below(LINE as u64) as i64,
         };
 
         let mut g = Game::new();
         let start = 200 * USD;
         let ps = g.players(n, start);
-        g.play_round(&ps, &plans, &challenges, PRICE_100, close);
+        g.play_round(&ps, &plans, &challenges, LINE, close);
         assert_matches_math(&g, &plans, &challenges, close);
 
-        let want = expected(&plans, &challenges, PRICE_100, close);
+        let want = expected(&plans, &challenges, LINE, close);
         let pool = g.pool();
         let paid: u64 = pool.final_payout[..n].iter().sum();
         assert_eq!(paid + want.fee + want.dust, want.pot, "round {round}: money appeared or vanished");

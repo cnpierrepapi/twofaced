@@ -284,7 +284,7 @@ pub fn handle_init_slot(ctx: Context<InitSlot>, slot_id: u16, min_bet: u64, max_
     slot.slot_index = (slot_id % SLOTS_PER_MARKET as u16) as u8;
     slot.bump = ctx.bumps.slot;
     slot.status = RoundStatus::Free;
-    slot.roster = [RosterEntry::default(); MAX_PLAYERS];
+    slot.roster = vec![RosterEntry::default(); MAX_PLAYERS];
     slot.mint = ctx.accounts.mint.key();
     slot.min_bet = min_bet;
     slot.max_bet = max_bet;

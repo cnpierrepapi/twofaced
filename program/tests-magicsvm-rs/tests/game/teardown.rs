@@ -14,7 +14,7 @@ use twofaced::state::RoundStatus;
 /// Plays one full round on the slot (two players, a challenge) and closes it.
 fn finished_round(g: &mut Game) -> Vec<Keypair> {
     let ps = g.players(2, 50 * USD);
-    g.play_round(&ps, &[plan(UP, DOWN, 10 * USD), plan(DOWN, DOWN, 20 * USD)], &[(1, 0, true)], PRICE_100, PRICE_100 - 1);
+    g.play_round(&ps, &[plan(UP, DOWN, 10 * USD), plan(DOWN, DOWN, 20 * USD)], &[(1, 0, true)], LINE, LINE - 1);
     g.pay_all();
     expect_ok(g.try_close(), "close_round");
     ps
@@ -45,8 +45,8 @@ fn t54_a_full_round_uses_a_small_part_of_the_slot_reserve() {
     println!("32 bets + their permissions hold {used} lamports of the slot's reserve");
     assert!(used * 4 <= twofaced::SLOT_SPONSOR_LAMPORTS, "a full round should use at most a quarter of the reserve");
     // and it all comes back at pay-out
-    g.lock_at(PRICE_100);
-    g.settle_at(PRICE_100 + 1);
+    g.lock_now();
+    g.settle_at(LINE + 1);
     g.pay_all();
     assert_eq!(g.rollup_lamports(&slot), before);
 }
@@ -60,9 +60,9 @@ fn t55_retire_is_refused_while_a_round_is_live() {
     let ps = g.players(2, 50 * USD);
     g.bet(&ps[0], UP, UP, 5 * USD);
     g.bet(&ps[1], DOWN, DOWN, 5 * USD);
-    g.lock_at(PRICE_100);
+    g.lock_now();
     expect_code(g.try_retire(&admin), code::SLOT_BUSY);
-    g.settle_at(PRICE_100 + 1);
+    g.settle_at(LINE + 1);
     expect_code(g.try_retire(&admin), code::SLOT_BUSY);
     g.pay_all();
     expect_code(g.try_retire(&admin), code::SLOT_BUSY); // settled but not closed yet

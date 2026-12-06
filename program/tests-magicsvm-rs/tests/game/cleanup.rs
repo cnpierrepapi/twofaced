@@ -17,8 +17,8 @@ fn t45_every_bet_closes_at_pay_out_and_its_rent_returns_to_the_slot() {
     g.bet(&ps[2], DOWN, DOWN, 20 * USD);
     assert!(g.rollup_lamports(&slot) < lamports_before, "the slot paid the bets' rent");
     g.challenge(&ps[0], 1, true);
-    g.lock_at(PRICE_100);
-    g.settle_at(PRICE_100 + 1);
+    g.lock_now();
+    g.settle_at(LINE + 1);
     g.pay_all();
     for p in &ps {
         let bet = bet_pda(&slot, &p.pubkey());
@@ -34,7 +34,7 @@ fn t46_close_waits_for_every_payout_then_frees_the_slot_without_saving_it() {
     let mut g = Game::new();
     expect_code(g.try_close(), code::WRONG_STATE); // nothing to close
     let ps = g.players(2, 50 * USD);
-    g.play_round(&ps, &[plan(UP, UP, 10 * USD), plan(DOWN, DOWN, 30 * USD)], &[], PRICE_100, PRICE_100 + 1);
+    g.play_round(&ps, &[plan(UP, UP, 10 * USD), plan(DOWN, DOWN, 30 * USD)], &[], LINE, LINE + 1);
     expect_ok(g.try_pay(0), "pay one");
     expect_code(g.try_close(), code::UNPAID_PLAYERS);
     expect_ok(g.try_pay(1), "pay the other");

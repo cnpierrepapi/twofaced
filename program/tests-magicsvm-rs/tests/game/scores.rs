@@ -10,7 +10,7 @@ fn scored_round() -> (Game, Vec<solana_keypair::Keypair>) {
     let mut g = Game::new();
     let ps = g.players(4, 50 * USD);
     let plans = [plan(UP, UP, 10 * USD), plan(UP, DOWN, 10 * USD), plan(DOWN, DOWN, 10 * USD), plan(DOWN, UP, 10 * USD)];
-    g.play_round(&ps, &plans, &[(2, 1, true), (0, 2, true), (3, 1, false)], PRICE_100, PRICE_100 - 1);
+    g.play_round(&ps, &plans, &[(2, 1, true), (0, 2, true), (3, 1, false)], LINE, LINE - 1);
     g.pay_all();
     (g, ps)
 }
@@ -53,7 +53,7 @@ fn t44_the_bluff_gap_is_readable_after_settle() {
     let mut g = Game::new();
     let ps = g.players(4, 50 * USD);
     let plans = [plan(UP, UP, 10 * USD), plan(UP, DOWN, 10 * USD), plan(DOWN, DOWN, 10 * USD), plan(UP, UP, 10 * USD)];
-    g.play_round(&ps, &plans, &[], PRICE_100, PRICE_100 - 1);
+    g.play_round(&ps, &plans, &[], LINE, LINE - 1);
     let slot = g.slot();
     // the bar said 30 UP / 10 DOWN; the real money was 20 / 20
     assert_eq!((slot.visible_up, slot.visible_down), (30 * USD, 10 * USD));
