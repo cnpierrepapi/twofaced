@@ -1,15 +1,18 @@
-// The keeper's brain: a pure function from what's on chain (+ the time + the price feed) to the next steps.
-// Nothing here talks to the network, so PLAN tests 47-49 run on recorded slot states (decide.test.ts).
+// The keeper's brain: a pure function from what's on chain (+ the time) to the next steps, per market clock
+// (cg/markets.ts). Nothing here talks to the network, so PLAN tests 47-48 run on recorded table states
+// (decide.test.ts). Fetching the CoinGecko numbers a step needs is the executor's job (reports.ts).
 //
 // The only thing kept in memory is how many bets each round had when the keeper last published the bar, and it
 // errs on the safe side: after a restart it assumes everything it sees was already published, so it can never
 // publish a lone bet (lock publishes whatever is left anyway).
 
+import { marketDef } from "../cg/markets.js";
+
 export type Status = "free" | "open" | "locked" | "settled";
 
 export interface SlotView {
   slotId: number;
-  /** the price market (0 SOL, 1 BTC, 2 WIF) */
+  /** the CoinGecko market (cg/markets.ts: 0 Births 1h, 1 $100 club, 2 Crown, 3 Births 15m, 4 Race) */
   market: number;
   /** market x table set (lanes.ts); a lane opens its own rounds. Missing = the market (one table set). */
   lane?: number;
@@ -20,11 +23,6 @@ export interface SlotView {
   closeTs: number;
   playerCount: number;
   paid: boolean[];
-}
-
-export interface PriceView {
-  price: bigint;
-  publishTs: number;
 }
 
 export type Action =
@@ -43,52 +41,31 @@ export class Memory {
 }
 const roundKey = (slotId: number, roundNumber: number) => `${slotId}:${roundNumber}`;
 
-/** Round timing. NORMAL is the game (decided 3 Dec); FAST is a devnet-only test mode (his yes, 4 Dec). */
-export interface Timing {
-  name: "normal" | "fast";
-  /** a new round every `spacing` seconds per market */
+/** A market's round clock (cg/markets.ts): a round every `spacing` s, `betting` s of bets, settling opens
+ * `run + delay` s after lock. A restart doesn't open a round with less than `minBettingLeft` s of betting left. */
+export interface RoundClock {
   spacing: number;
-  /** betting window: lock = open boundary + betting */
   betting: number;
-  /** lock to close */
   run: number;
-  /** don't open a round with less betting time than this left */
+  delay: number;
   minBettingLeft: number;
 }
-export const NORMAL: Timing = { name: "normal", spacing: 900, betting: 900, run: 1800, minBettingLeft: 120 };
-/** 3 min betting, 5 min run (not 6: a round then holds its slot 8 min + pay-out, so 4 slots never run short). */
-export const FAST: Timing = { name: "fast", spacing: 180, betting: 180, run: 300, minBettingLeft: 60 };
 
-export function timingFor(mode: string | undefined, network: string): Timing {
-  if (!mode || mode === "normal") return NORMAL;
-  if (mode === "fast") {
-    if (network !== "devnet") throw new Error("fast rounds are devnet only");
-    return FAST;
-  }
-  throw new Error(`unknown ROUND_MODE ${mode}`);
+export function clockFor(market: number): RoundClock {
+  const m = marketDef(market);
+  return { spacing: m.spacing, betting: m.betting, run: m.run, delay: m.delay, minBettingLeft: Math.min(120, Math.floor(m.betting / 3)) };
 }
 
-/** A new round every 15 minutes per market: 15 minutes of betting, then 30 minutes to close. */
-export const ROUND_SPACING = NORMAL.spacing;
-export const BETTING_SECONDS = NORMAL.betting;
-export const RUN_SECONDS = NORMAL.run;
-/** The program voids a round if lock/settle lands more than 60 s late (round.rs KEEPER_WINDOW_SECONDS). */
-export const KEEPER_WINDOW = 60;
-/** Don't open a round with less than 2 minutes of betting left (a restart near the end of a window). */
-export const MIN_BETTING_LEFT = NORMAL.minBettingLeft;
+/** The program refuses a lock more than 60 s after lock_ts (TooLate) and voids a settle more than 300 s after
+ * close_ts (constants.rs LOCK_WINDOW_SECONDS / SETTLE_WINDOW_SECONDS). */
+export const LOCK_WINDOW = 60;
+export const SETTLE_WINDOW = 300;
 /** Money goes on the bar only with at least this many bets waiting (a 1-bet batch would show that bet's size). */
 export const PUBLISH_MIN_BETS = 2;
-/** The program takes prices up to 60 s old; the keeper wants <= 50 s so chain clock drift can't tip it over. */
-export const PRICE_MAX_AGE = 50;
 /** Seconds past a deadline before the keeper asks the program to void (the program checks "strictly after"). */
 const LATE_MARGIN = 1;
 
-export function priceFresh(p: PriceView | null, now: number): boolean {
-  if (!p || p.price <= 0n) return false;
-  return Math.abs(now - p.publishTs) <= PRICE_MAX_AGE;
-}
-
-function decideSlot(s: SlotView, now: number, price: PriceView | null, mem: Memory): Action[] {
+function decideSlot(s: SlotView, now: number, mem: Memory): Action[] {
   switch (s.status) {
     case "free":
       return [];
@@ -96,10 +73,8 @@ function decideSlot(s: SlotView, now: number, price: PriceView | null, mem: Memo
       const key = roundKey(s.slotId, s.roundNumber);
       if (!mem.published.has(key)) mem.published.set(key, s.playerCount); // first sight: assume published (safe side)
       if (now >= s.lockTs) {
-        if (now <= s.lockTs + KEEPER_WINDOW) {
-          return priceFresh(price, now) ? [{ kind: "lock", slotId: s.slotId }] : [{ kind: "wait", slotId: s.slotId, reason: "stale price at lock" }];
-        }
-        if (now > s.lockTs + KEEPER_WINDOW + LATE_MARGIN) return [{ kind: "settle", slotId: s.slotId, late: true }];
+        if (now <= s.lockTs + LOCK_WINDOW) return [{ kind: "lock", slotId: s.slotId }];
+        if (now > s.lockTs + LOCK_WINDOW + LATE_MARGIN) return [{ kind: "settle", slotId: s.slotId, late: true }];
         return [{ kind: "wait", slotId: s.slotId, reason: "lock window just passed" }];
       }
       const waiting = s.playerCount - (mem.published.get(key) ?? s.playerCount);
@@ -107,11 +82,9 @@ function decideSlot(s: SlotView, now: number, price: PriceView | null, mem: Memo
     }
     case "locked": {
       if (now < s.closeTs) return [];
-      if (now <= s.closeTs + KEEPER_WINDOW) {
-        return priceFresh(price, now) ? [{ kind: "settle", slotId: s.slotId, late: false }] : [{ kind: "wait", slotId: s.slotId, reason: "stale price at close" }];
-      }
-      if (now > s.closeTs + KEEPER_WINDOW + LATE_MARGIN) return [{ kind: "settle", slotId: s.slotId, late: true }];
-      return [{ kind: "wait", slotId: s.slotId, reason: "close window just passed" }];
+      if (now <= s.closeTs + SETTLE_WINDOW) return [{ kind: "settle", slotId: s.slotId, late: false }];
+      if (now > s.closeTs + SETTLE_WINDOW + LATE_MARGIN) return [{ kind: "settle", slotId: s.slotId, late: true }];
+      return [{ kind: "wait", slotId: s.slotId, reason: "settle window just passed" }];
     }
     case "settled": {
       const unpaid: Action[] = [];
@@ -121,29 +94,28 @@ function decideSlot(s: SlotView, now: number, price: PriceView | null, mem: Memo
   }
 }
 
-/** Every step one lane needs right now, slot by slot, plus opening the current round if it isn't open yet. */
-export function decideMarket(
-  lane: number, slots: SlotView[], now: number, price: PriceView | null, mem: Memory, timing: Timing = NORMAL,
-): Action[] {
+/** Every step one lane needs right now, table by table, plus opening the current round if it isn't open yet.
+ * `clock` defaults to the lane's market clock (lane % 5). */
+export function decideMarket(lane: number, slots: SlotView[], now: number, mem: Memory, clock: RoundClock = clockFor(lane % 5)): Action[] {
   const mine = slots.filter((s) => (s.lane ?? s.market) === lane).sort((a, b) => a.slotId - b.slotId);
-  const actions: Action[] = mine.flatMap((s) => decideSlot(s, now, price, mem));
+  const actions: Action[] = mine.flatMap((s) => decideSlot(s, now, mem));
 
-  const boundary = Math.floor(now / timing.spacing) * timing.spacing;
-  const lockTs = boundary + timing.betting;
+  const boundary = Math.floor(now / clock.spacing) * clock.spacing;
+  const lockTs = boundary + clock.betting;
   const alreadyOpened = mine.some((s) => s.lockTs === lockTs);
-  if (!alreadyOpened && lockTs - now >= timing.minBettingLeft) {
+  if (!alreadyOpened && lockTs - now >= clock.minBettingLeft) {
     const free = mine.find((s) => s.status === "free");
-    actions.push(free ? { kind: "open", slotId: free.slotId, lockTs, closeTs: lockTs + timing.run } : { kind: "no_free_slot", lane, lockTs });
+    actions.push(free ? { kind: "open", slotId: free.slotId, lockTs, closeTs: lockTs + clock.run + clock.delay } : { kind: "no_free_slot", lane, lockTs });
   }
   return actions;
 }
 
 export type Outcome = "done" | "already_done" | "retry" | "fail";
 
-/** Program error numbers (keeper/idl/twofaced.json). */
+/** Program error numbers (program/error.rs, renumbered 6 Dec when the Pyth errors went). */
 const E = {
-  SlotBusy: 6005, BadTimes: 6004, StalePrice: 6018, TooEarly: 6020, WrongState: 6021, AlreadyPaid: 6022,
-  UnpaidPlayers: 6023, TooLate: 6027,
+  SlotBusy: 6005, BadTimes: 6004, TooEarly: 6017, WrongState: 6018, AlreadyPaid: 6019, UnpaidPlayers: 6020,
+  TooLate: 6023, BadMarketData: 6025,
 } as const;
 
 export function programErrorCode(message: string, logs: string[]): number | null {
@@ -158,8 +130,8 @@ export function programErrorCode(message: string, logs: string[]): number | null
  * How the executor treats an error from sending an action.
  * - already_done: the chain has moved past this step (we or a previous run already did it, or it can't happen
  *   any more); stop and let the next tick re-decide from fresh state.
- * - retry: a moment of bad luck (too early by the chain's clock, stale price, network trouble).
- * - fail: a real fault (wrong key, wrong feed, broken account): logged loudly as an anomaly.
+ * - retry: a moment of bad luck (too early by the chain's clock, network trouble).
+ * - fail: a real fault (wrong key, a report the program refuses (BadMarketData), a broken account): logged loudly.
  */
 export function classifyError(_action: Action, message: string, logs: string[]): Outcome {
   const code = programErrorCode(message, logs);
@@ -173,7 +145,6 @@ export function classifyError(_action: Action, message: string, logs: string[]):
       case E.UnpaidPlayers:
         return "already_done";
       case E.TooEarly:
-      case E.StalePrice:
         return "retry";
       default:
         return "fail";

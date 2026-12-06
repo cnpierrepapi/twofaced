@@ -1,4 +1,4 @@
-// PLAN tests 50-52 on devnet-tee, against the real devnet game (SOL slot 0), one short round:
+// PLAN tests 50-52 on devnet-tee, against the real devnet game (7 Dec: the Births 1h USDC table, 20), one short round:
 //   50  can a non-member read the escrow (pot) balance?
 //   51  does a bet's size leak through the player's balance change, or through place_bet's transaction
 //       (instruction data, token balances in the tx meta, logs) when fetched by someone else?
@@ -27,14 +27,15 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  NETWORK, PROGRAM_ID, TEE_VALIDATOR, USD, SIDE_UP, SIDE_DOWN, MARKETS,
+  NETWORK, PROGRAM_ID, TEE_VALIDATOR, USD, SIDE_UP, SIDE_DOWN,
   base, er, send, ix, loadKey, keyIn, sleep, exists, ownerOf, readSlot, statusName, TxError,
   u8, i64, u64, configPda, slotPda, poolPda, poolPermission, betPda, profilePda, ata, slotEata,
 } from "./chain.js";
 
 if (NETWORK !== "devnet") throw new Error("privacy tests run on devnet only");
-const SLOT_ID = 0;
-const FEED = MARKETS[0].feed;
+const SLOT_ID = 20; // Births 1h at a USDC table (test-USDC); an OVER/UNDER round settled on a made-up count
+const LINE = 1_800n;
+const ZERO32 = Buffer.alloc(32);
 const A_AMOUNT = 7n * USD;
 const B_AMOUNT = 13n * USD;
 
@@ -218,7 +219,7 @@ async function main() {
   const now = BigInt(Math.floor(Date.now() / 1000));
   const lockTs = now + 100n;
   const closeTs = lockTs + 60n;
-  await send(kConn, [ix("open_round", Buffer.concat([i64(lockTs), i64(closeTs)]), {
+  await send(kConn, [ix("open_round", Buffer.concat([i64(lockTs), i64(closeTs), i64(LINE), ZERO32]), {
     keeper: keeper.publicKey, config: configPda, slot, pool, pool_permission: poolPermission(SLOT_ID),
   })], [keeper], "open_round (lock in 100 s, close 60 s later)");
 
@@ -278,11 +279,12 @@ async function main() {
   await keeperAt("publish_split", Buffer.alloc(0), {}, 0, "publish_split");
   const pub1 = await readSlot(sConn, SLOT_ID);
   record("ctl.stranger.seesBarAfterPublish", { up: Number(pub1.visible_up) / 1e6, down: Number(pub1.visible_down) / 1e6 });
-  await keeperAt("lock_round", Buffer.alloc(0), { price_feed: FEED }, Number(lockTs), "lock_round");
-  await keeperAt("settle_round", Buffer.alloc(0), { price_feed: FEED, pool_permission: poolPermission(SLOT_ID) }, Number(closeTs), "settle_round (the reveal)");
+  await keeperAt("lock_round", Buffer.concat([i64(0n), i64(0n), PublicKey.default.toBuffer(), ZERO32]), {}, Number(lockTs), "lock_round");
+  // OVER wins (count 1,801 > line 1,800); no CoinGecko read here: this script tests privacy, not the data
+  await keeperAt("settle_round", Buffer.concat([i64(LINE + 1n), i64(0n), Buffer.alloc(4), ZERO32]), { pool_permission: poolPermission(SLOT_ID) }, Number(closeTs), "settle_round (the reveal)");
   record("ctl.stranger.readsPoolAfterSettle", await exists(sConn, pool));
   const done = await readSlot(sConn, SLOT_ID);
-  record("round", { status: statusName(done.status), result: done.result, lock: Number(done.lock_price), close: Number(done.close_price), fee: Number(done.fee) / 1e6 });
+  record("round", { status: statusName(done.status), result: done.result, line: Number(done.line), count: Number(done.close_a), fee: Number(done.fee) / 1e6 });
   const players = [A, B];
   for (let i = 0; i < done.player_count; i++) {
     const p = done.roster[i].player as PublicKey;

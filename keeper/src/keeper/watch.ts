@@ -1,16 +1,16 @@
 // The watcher's checks and the report math: pure functions (tests in watch.test.ts).
 // The watcher reads the chain on its own every minute and does not trust the keeper loop's view of itself.
-import { KEEPER_WINDOW, NORMAL, type SlotView, type Timing } from "./decide.js";
+import { LOCK_WINDOW, SETTLE_WINDOW, clockFor, type SlotView } from "./decide.js";
 
 export interface Anomaly { code: string; market?: number; lane?: number; slotId?: number; round?: number; detail: string }
 export interface WatchInput {
   now: number;
   /** `lamports` here = the slot's spare lamports above its rent (the sponsor reserve for bets). */
   slots: (SlotView & { lamports: number })[];
-  feedAge: Record<number, number | null>; // market -> seconds since the feed's publish time (null = unreadable)
+  /** CoinGecko health: seconds since the last good answer (null = none yet) and attempts sent today (UTC). */
+  cg: { lastOkAgo: number | null; callsToday: number };
   keeperLamports: number | null;
-  timing?: Timing;
-  /** lanes expected to open rounds (retired lanes only drain); default: every lane present */
+  /** lanes expected to open rounds; default: every lane present */
   activeLanes?: number[];
 }
 
@@ -19,18 +19,21 @@ const GRACE = 30;
 const UNPAID_AFTER = 300;
 const LOW_RESERVE = 1_000_000;
 const KEEPER_LOW = 5_000_000;
-const FEED_MAX_AGE = 60;
+/** No good CoinGecko answer for 10 minutes = down (a Crown round needs one every 5 minutes). */
+export const CG_DOWN_AFTER = 600;
+/** Calls a day before the watcher says so: ~13-14K a day measured 6 Dec; the plan allows ~16.6K a day (500K/month). */
+export const CG_DAILY_BUDGET = 16_000;
 
 export function findAnomalies(w: WatchInput): Anomaly[] {
   const out: Anomaly[] = [];
   const { now } = w;
   for (const s of w.slots) {
     const at = { market: s.market, lane: s.lane, slotId: s.slotId, round: s.roundNumber };
-    if (s.status === "open" && now > s.lockTs + KEEPER_WINDOW + GRACE) {
+    if (s.status === "open" && now > s.lockTs + LOCK_WINDOW + GRACE) {
       out.push({ code: "stuck_open", ...at, detail: `still open ${now - s.lockTs}s after lock time` });
     }
-    if (s.status === "locked" && now > s.closeTs + KEEPER_WINDOW + GRACE) {
-      out.push({ code: "stuck_locked", ...at, detail: `still locked ${now - s.closeTs}s after close time` });
+    if (s.status === "locked" && now > s.closeTs + SETTLE_WINDOW + GRACE) {
+      out.push({ code: "stuck_locked", ...at, detail: `still locked ${now - s.closeTs}s after settling opened` });
     }
     if (s.status === "settled" && now > s.closeTs + UNPAID_AFTER) {
       const unpaid = Array.from({ length: s.playerCount }, (_, i) => i).filter((i) => !s.paid[i]);
@@ -40,21 +43,21 @@ export function findAnomalies(w: WatchInput): Anomaly[] {
     }
     if (s.lamports < LOW_RESERVE) out.push({ code: "low_reserve", ...at, detail: `${s.lamports} lamports left for bet storage` });
   }
-  const timing = w.timing ?? NORMAL;
-  const boundary = Math.floor(now / timing.spacing) * timing.spacing;
-  if (now - boundary > 60) {
-    // one round per lane (market x table set); without lanes, one per market
-    const lanes = (w.activeLanes ?? [...new Set(w.slots.map((s) => s.lane ?? s.market))]).slice().sort((a, b) => a - b);
-    for (const l of lanes) {
-      if (!w.slots.some((s) => (s.lane ?? s.market) === l && s.lockTs === boundary + timing.betting)) {
-        const market = w.slots.find((s) => (s.lane ?? s.market) === l)?.market ?? l % 3;
-        out.push({ code: "no_round", market, lane: l, detail: `no round opened for the ${new Date(boundary * 1000).toISOString()} slot` });
-      }
+  // one round per lane for its market's current boundary, judged after the boundary's first minute
+  const lanes = (w.activeLanes ?? [...new Set(w.slots.map((s) => s.lane ?? s.market))]).slice().sort((a, b) => a - b);
+  for (const l of lanes) {
+    const market = l % 5;
+    const c = clockFor(market);
+    const boundary = Math.floor(now / c.spacing) * c.spacing;
+    if (now - boundary <= 60) continue;
+    if (!w.slots.some((s) => (s.lane ?? s.market) === l && s.lockTs === boundary + c.betting)) {
+      out.push({ code: "no_round", market, lane: l, detail: `no round opened for the ${new Date(boundary * 1000).toISOString()} boundary` });
     }
   }
-  for (const [m, age] of Object.entries(w.feedAge)) {
-    if (age === null || age > FEED_MAX_AGE) out.push({ code: "stale_feed", market: Number(m), detail: age === null ? "feed unreadable" : `price ${age}s old` });
+  if (w.cg.lastOkAgo === null || w.cg.lastOkAgo > CG_DOWN_AFTER) {
+    out.push({ code: "cg_down", detail: w.cg.lastOkAgo === null ? "no good CoinGecko answer yet" : `no good CoinGecko answer for ${w.cg.lastOkAgo}s` });
   }
+  if (w.cg.callsToday > CG_DAILY_BUDGET) out.push({ code: "cg_budget", detail: `${w.cg.callsToday} CoinGecko calls today (budget ${CG_DAILY_BUDGET})` });
   if (w.keeperLamports !== null && w.keeperLamports < KEEPER_LOW) {
     out.push({ code: "keeper_low_sol", detail: `keeper wallet has ${w.keeperLamports} lamports` });
   }
@@ -64,22 +67,24 @@ export function findAnomalies(w: WatchInput): Anomaly[] {
 // ------------------------------------------------------------------ the reveal
 
 export interface RevealInput {
-  playerCount: number; result: number; lockPrice: bigint; closePrice: bigint;
+  playerCount: number; result: number; /** the round's void_reason (program state.rs VOID_*) */ voidReason: number;
   realUp: bigint; realDown: bigint; fee: bigint; dust: bigint; finalPayout: bigint[];
 }
 const RESULT_VOID = 3;
-export type VoidReason = "no_bets" | "late_lock" | "late_settle" | "flat" | "one_sided";
+export type VoidReason = "no_bets" | "one_sided" | "late_lock" | "late_settle" | "tie" | "bad_data";
 
 export function voidReason(r: RevealInput): VoidReason | null {
   if (r.result !== RESULT_VOID) return null;
-  if (r.playerCount === 0) return "no_bets";
-  if (r.lockPrice === 0n) return "late_lock";
-  if (r.closePrice === 0n) return "late_settle";
-  if (r.closePrice === r.lockPrice) return "flat";
-  return "one_sided";
+  switch (r.voidReason) {
+    case 2: return "late_lock";
+    case 3: return "late_settle";
+    case 4: return "tie";
+    case 5: return "bad_data";
+    default: return r.playerCount === 0 ? "no_bets" : "one_sided";
+  }
 }
 
-/** PLAN test 40 on live rounds: payouts + fee + dust = pot, to the last micro-USDC. */
+/** PLAN test 40 on live rounds: payouts + fee + dust = pot, to the last unit. */
 export function moneyOk(r: RevealInput): boolean {
   const paid = r.finalPayout.slice(0, r.playerCount).reduce((a, b) => a + b, 0n);
   return paid + r.fee + r.dust === r.realUp + r.realDown;

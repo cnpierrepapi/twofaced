@@ -45,12 +45,13 @@ export async function readClub(client: CgClient, classStart: number, classEnd: n
 }
 
 /** The trending top 3 (Solana, 5 minutes): ids, and their addresses for the program. */
-export async function readCrown(client: CgClient): Promise<{ top: string[]; addresses: string[]; snap: Partial_ }> {
+export async function readCrown(client: CgClient): Promise<{ top: string[]; addresses: string[]; names: string[]; snap: Partial_ }> {
   const takenAt = new Date().toISOString();
   const body = await client.get(TRENDING_PATH, { ...TRENDING_QUERY });
   const top = trendingTop(body, CROWN_TOP_N);
   const addresses = top.map(poolAddress);
-  return { top, addresses, snap: { takenAt, query: { path: TRENDING_PATH, params: { ...TRENDING_QUERY } }, responses: [body], result: { top } } };
+  const names = top.map((id) => String(body.data.find((r: any) => r.id === id)?.attributes?.name ?? ""));
+  return { top, addresses, names, snap: { takenAt, query: { path: TRENDING_PATH, params: { ...TRENDING_QUERY } }, responses: [body], result: { top } } };
 }
 
 /** Both race categories' market caps (whole USD). */

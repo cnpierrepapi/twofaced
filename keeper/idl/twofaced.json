@@ -32,10 +32,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -148,10 +149,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -248,10 +250,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -808,10 +811,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -1099,10 +1103,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -1204,10 +1209,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -1395,6 +1401,9 @@
     },
     {
       "name": "lock_round",
+      "docs": [
+        "Closes betting. Crown names its champion pool (`subject`); the race records both category caps (a, b)."
+      ],
       "discriminator": [
         68,
         124,
@@ -1407,84 +1416,102 @@
       ],
       "accounts": [
         {
-          "name": "round",
-          "accounts": [
-            {
-              "name": "keeper",
-              "writable": true,
-              "signer": true
-            },
-            {
-              "name": "config",
-              "pda": {
-                "seeds": [
-                  {
-                    "kind": "const",
-                    "value": [
-                      99,
-                      111,
-                      110,
-                      102,
-                      105,
-                      103
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "name": "slot",
-              "writable": true,
-              "pda": {
-                "seeds": [
-                  {
-                    "kind": "const",
-                    "value": [
-                      115,
-                      108,
-                      111,
-                      116
-                    ]
-                  },
-                  {
-                    "kind": "account",
-                    "path": "slot.slot_id",
-                    "account": "RoundSlot"
-                  }
-                ]
-              }
-            },
-            {
-              "name": "pool",
-              "writable": true,
-              "pda": {
-                "seeds": [
-                  {
-                    "kind": "const",
-                    "value": [
-                      112,
-                      111,
-                      111,
-                      108
-                    ]
-                  },
-                  {
-                    "kind": "account",
-                    "path": "slot"
-                  }
-                ]
-              }
-            }
-          ]
+          "name": "keeper",
+          "writable": true,
+          "signer": true
         },
         {
-          "name": "price_feed"
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "slot",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  98,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "slot.slot_id",
+                "account": "RoundSlot"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  111,
+                  111,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "slot"
+              }
+            ]
+          }
         }
       ],
-      "args": []
+      "args": [
+        {
+          "name": "a",
+          "type": "i64"
+        },
+        {
+          "name": "b",
+          "type": "i64"
+        },
+        {
+          "name": "subject",
+          "type": "pubkey"
+        },
+        {
+          "name": "lock_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     },
     {
       "name": "open_round",
+      "docs": [
+        "Opens a round: OVER/UNDER markets get their line here; open_hash = sha256 of the snapshot behind it."
+      ],
       "discriminator": [
         66,
         235,
@@ -1530,10 +1557,11 @@
                   {
                     "kind": "const",
                     "value": [
-                      115,
+                      116,
+                      97,
+                      98,
                       108,
-                      111,
-                      116
+                      101
                     ]
                   },
                   {
@@ -1593,6 +1621,19 @@
         {
           "name": "close_ts",
           "type": "i64"
+        },
+        {
+          "name": "line",
+          "type": "i64"
+        },
+        {
+          "name": "open_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
         }
       ]
     },
@@ -1640,10 +1681,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -1805,10 +1847,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -2032,10 +2075,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -2134,10 +2178,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -2222,10 +2267,11 @@
               {
                 "kind": "const",
                 "value": [
-                  115,
+                  116,
+                  97,
+                  98,
                   108,
-                  111,
-                  116
+                  101
                 ]
               },
               {
@@ -2314,6 +2360,10 @@
     },
     {
       "name": "settle_round",
+      "docs": [
+        "The keeper's CoinGecko report at close (the count, the race's caps, or Crown's top pools); the program",
+        "applies the market's rule, settles the money and reveals the pool."
+      ],
       "discriminator": [
         40,
         101,
@@ -2359,10 +2409,11 @@
                   {
                     "kind": "const",
                     "value": [
-                      115,
+                      116,
+                      97,
+                      98,
                       108,
-                      111,
-                      116
+                      101
                     ]
                   },
                   {
@@ -2397,9 +2448,6 @@
           ]
         },
         {
-          "name": "price_feed"
-        },
-        {
           "name": "pool_permission",
           "writable": true
         },
@@ -2417,7 +2465,31 @@
           "address": "Magic11111111111111111111111111111111111111"
         }
       ],
-      "args": []
+      "args": [
+        {
+          "name": "a",
+          "type": "i64"
+        },
+        {
+          "name": "b",
+          "type": "i64"
+        },
+        {
+          "name": "top",
+          "type": {
+            "vec": "pubkey"
+          }
+        },
+        {
+          "name": "close_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
     }
   ],
   "accounts": [
@@ -2575,63 +2647,48 @@
     },
     {
       "code": 6017,
-      "name": "WrongFeed",
-      "msg": "wrong price feed account"
-    },
-    {
-      "code": 6018,
-      "name": "StalePrice",
-      "msg": "price is stale"
-    },
-    {
-      "code": 6019,
-      "name": "BadPrice",
-      "msg": "price must be positive"
-    },
-    {
-      "code": 6020,
       "name": "TooEarly",
       "msg": "too early for this step"
     },
     {
-      "code": 6021,
+      "code": 6018,
       "name": "WrongState",
       "msg": "round is not in the right state for this step"
     },
     {
-      "code": 6022,
+      "code": 6019,
       "name": "AlreadyPaid",
       "msg": "player already paid"
     },
     {
-      "code": 6023,
+      "code": 6020,
       "name": "UnpaidPlayers",
       "msg": "players still unpaid"
     },
     {
-      "code": 6024,
+      "code": 6021,
       "name": "SettlementFailed",
       "msg": "settlement math failed"
     },
     {
-      "code": 6025,
+      "code": 6022,
       "name": "Overflow",
       "msg": "arithmetic overflow"
     },
     {
-      "code": 6026,
-      "name": "NotImplemented",
-      "msg": "not implemented yet"
-    },
-    {
-      "code": 6027,
+      "code": 6023,
       "name": "TooLate",
       "msg": "too late for this step: the round will be voided at settle"
     },
     {
-      "code": 6028,
+      "code": 6024,
       "name": "BadConfig",
       "msg": "fee must be at most 100% and 0 < min bet <= max bet"
+    },
+    {
+      "code": 6025,
+      "name": "BadMarketData",
+      "msg": "the keeper's report doesn't fit this market's rule"
     }
   ],
   "types": [
@@ -2956,7 +3013,14 @@
     {
       "name": "RoundSlot",
       "docs": [
-        "A reusable round slot (4 per market), delegated to the TEE rollup once. Public."
+        "A reusable round table (4 per market), delegated to the TEE rollup once. Public: everything the keeper",
+        "reported (numbers, pools, snapshot fingerprints) can be read here while the table holds the round.",
+        "",
+        "The roster is a list that always holds MAX_PLAYERS seats (set at init_slot, never grown or shrunk): as a",
+        "fixed array, the 1,715-byte table needed a 5,760-byte stack frame to decode, past Solana's 4,096, and the",
+        "overflow silently corrupted the table during pay-outs (found 6 Dec by the MagicSVM suite). A boxed array",
+        "still decoded on the stack (5,312 bytes); a list decodes seat by seat on the heap. Space is written out by",
+        "hand below (4-byte length + 32 seats)."
       ],
       "type": {
         "kind": "struct",
@@ -3005,11 +3069,17 @@
             "type": "i64"
           },
           {
-            "name": "lock_price",
+            "name": "lock_a",
+            "docs": [
+              "Keeper reports at lock: the race's two category market caps (whole USD); 0 for the other markets."
+            ],
             "type": "i64"
           },
           {
-            "name": "close_price",
+            "name": "close_a",
+            "docs": [
+              "Keeper report at close: the count (OVER/UNDER markets) or category A's market cap (race)."
+            ],
             "type": "i64"
           },
           {
@@ -3029,15 +3099,15 @@
           },
           {
             "name": "roster",
+            "docs": [
+              "Always MAX_PLAYERS long; the first player_count seats are taken."
+            ],
             "type": {
-              "array": [
-                {
-                  "defined": {
-                    "name": "RosterEntry"
-                  }
-                },
-                32
-              ]
+              "vec": {
+                "defined": {
+                  "name": "RosterEntry"
+                }
+              }
             }
           },
           {
@@ -3082,6 +3152,84 @@
           {
             "name": "max_bet",
             "type": "u64"
+          },
+          {
+            "name": "line",
+            "docs": [
+              "CoinGecko markets (6 Dec). OVER/UNDER line, set at open: OVER wins on a count above it (\"line.5\")."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "subject",
+            "docs": [
+              "Crown: the champion pool named at lock (default for the other markets)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "lock_b",
+            "docs": [
+              "Race: category B's market cap at lock and at close."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "close_b",
+            "type": "i64"
+          },
+          {
+            "name": "close_top",
+            "docs": [
+              "Crown: the top pools reported at close (first close_top_count are used)."
+            ],
+            "type": {
+              "array": [
+                "pubkey",
+                3
+              ]
+            }
+          },
+          {
+            "name": "close_top_count",
+            "type": "u8"
+          },
+          {
+            "name": "open_hash",
+            "docs": [
+              "sha256 of the raw CoinGecko snapshot behind each report (zero where a step reports nothing)."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "lock_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "close_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "void_reason",
+            "docs": [
+              "VOID_* above; VOID_NONE unless the result is RESULT_VOID."
+            ],
+            "type": "u8"
           }
         ]
       }
@@ -3134,8 +3282,12 @@
     },
     {
       "name": "SLOT_SEED",
+      "docs": [
+        "\"table\", not \"slot\" (6 Dec): the CoinGecko tables live at brand-new addresses, so nothing can land on an",
+        "old devnet account (some are stuck on the rollup)."
+      ],
       "type": "bytes",
-      "value": "[115, 108, 111, 116]"
+      "value": "[116, 97, 98, 108, 101]"
     }
   ]
 }

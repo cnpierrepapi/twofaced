@@ -1,242 +1,186 @@
-// PLAN tests 47-49 for the keeper's decisions, on recorded slot states (no network).
-//   47 every step is retry-safe   48 a restarted keeper resumes from chain state   49 stale oracle: retry, never settle on it
+// The keeper's decisions on recorded table states (no network), for the five CoinGecko markets (PLAN 14):
+//   47 every step is retry-safe   48 a restarted keeper resumes from chain state
+//   late keeper: lock within 60 s of lock_ts, settle within 300 s of close_ts, else the round is settled as void
 // plus the bar rule (his OK 4 Dec): money goes on the bar only with >= 2 waiting bets, and at lock.
+// The CoinGecko reads themselves are the executor's job (reports.ts); decide only says which step is due.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  Action, Memory, PriceView, SlotView, classifyError, decideMarket, noteDone, priceFresh, timingFor,
-  BETTING_SECONDS, FAST, KEEPER_WINDOW, MIN_BETTING_LEFT, NORMAL, ROUND_SPACING, RUN_SECONDS, type Timing,
+  Action, LOCK_WINDOW, Memory, SETTLE_WINDOW, SlotView, classifyError, clockFor, decideMarket, noteDone, type RoundClock,
 } from "./decide.js";
 
-const T = 1_765_000_800; // a 15-minute boundary (divisible by 900)
-assert.equal(T % ROUND_SPACING, 0);
-const fresh = (now: number): PriceView => ({ price: 6_685_283_046n, publishTs: now - 1 });
-const stale = (now: number): PriceView => ({ price: 6_685_283_046n, publishTs: now - 120 });
+const T = 1_765_000_800; // an hour boundary, so a boundary for every market's clock
+assert.equal(T % 3600, 0);
+const BIRTHS_1H = 0, CLUB = 1, CROWN = 2, BIRTHS_15M = 3, RACE = 4;
 
 function slot(id: number, over: Partial<SlotView> = {}): SlotView {
   return {
-    slotId: id, market: Math.floor(id / 4), status: "free", roundNumber: 0, openTs: 0, lockTs: 0, closeTs: 0,
+    slotId: id, market: Math.floor(id / 4) % 5, lane: Math.floor(id / 4), status: "free", roundNumber: 0, openTs: 0, lockTs: 0, closeTs: 0,
     playerCount: 0, paid: [], ...over,
   };
 }
-/** A market's 4 slots, all free, with optional overrides by index. */
-function market(m: number, over: Record<number, Partial<SlotView>> = {}): SlotView[] {
+/** A lane's 4 tables (set 0: lane = market), all free, with optional overrides by index. */
+function lane(m: number, over: Record<number, Partial<SlotView>> = {}): SlotView[] {
   return [0, 1, 2, 3].map((i) => slot(m * 4 + i, over[i] ?? {}));
 }
-const openRound = (lockTs: number, extra: Partial<SlotView> = {}): Partial<SlotView> => ({
-  status: "open", roundNumber: 7, openTs: lockTs - BETTING_SECONDS, lockTs, closeTs: lockTs + RUN_SECONDS, ...extra,
-});
+const roundIn = (m: number, lockTs: number, extra: Partial<SlotView> = {}): Partial<SlotView> => {
+  const c = clockFor(m);
+  return { status: "open", roundNumber: 7, openTs: lockTs - c.betting, lockTs, closeTs: lockTs + c.run + c.delay, ...extra };
+};
 const kinds = (a: Action[]) => a.map((x) => x.kind + ("slotId" in x ? `:${x.slotId}` : "") + ("index" in x ? `:${x.index}` : ""));
 
-// ------------------------------------------------------------------ opening
+// ------------------------------------------------------------------ each market's clock
 
-test("opens a round at the boundary in the first free slot: lock +15 min, close +30 min after", () => {
-  const a = decideMarket(0, market(0), T + 3, fresh(T + 3), new Memory());
-  assert.deepEqual(a, [{ kind: "open", slotId: 0, lockTs: T + BETTING_SECONDS, closeTs: T + BETTING_SECONDS + RUN_SECONDS }]);
+test("each market's clock: betting = spacing, close = lock + run + delay, and a little betting time left to open", () => {
+  const want: Record<number, RoundClock> = {
+    [BIRTHS_1H]: { spacing: 3600, betting: 3600, run: 3600, delay: 300, minBettingLeft: 120 },
+    [CLUB]: { spacing: 3600, betting: 3600, run: 3600, delay: 60, minBettingLeft: 120 },
+    [CROWN]: { spacing: 300, betting: 300, run: 300, delay: 0, minBettingLeft: 100 },
+    [BIRTHS_15M]: { spacing: 900, betting: 900, run: 900, delay: 300, minBettingLeft: 120 },
+    [RACE]: { spacing: 1800, betting: 1800, run: 1800, delay: 0, minBettingLeft: 120 },
+  };
+  for (const m of [0, 1, 2, 3, 4]) assert.deepEqual(clockFor(m), want[m], `market ${m}`);
+  assert.equal(LOCK_WINDOW, 60);
+  assert.equal(SETTLE_WINDOW, 300);
 });
 
-test("does not open a second round for the same boundary (48: restart right after opening)", () => {
-  const s = market(1, { 0: openRound(T + BETTING_SECONDS) });
-  const a = decideMarket(1, s, T + 30, fresh(T + 30), new Memory());
-  assert.ok(!a.some((x) => x.kind === "open"), `got ${kinds(a)}`);
+test("opens at the boundary in the first free table: Births 15m locks +15 min, settles from +35 min", () => {
+  const a = decideMarket(BIRTHS_15M, lane(BIRTHS_15M), T + 3, new Memory());
+  assert.deepEqual(a, [{ kind: "open", slotId: 12, lockTs: T + 900, closeTs: T + 900 + 900 + 300 }]);
 });
 
-test("does not reopen a boundary whose round already finished and freed its slot", () => {
-  const s = market(0, { 2: { status: "free", roundNumber: 9, lockTs: T + BETTING_SECONDS, closeTs: T + BETTING_SECONDS + RUN_SECONDS } });
-  const a = decideMarket(0, s, T + 600, fresh(T + 600), new Memory());
-  assert.ok(!a.some((x) => x.kind === "open"), `got ${kinds(a)}`);
+test("Crown opens every 5 minutes and settles at lock + 5 min; the hourly markets settle 5 min / 1 min after the hour", () => {
+  assert.deepEqual(decideMarket(CROWN, lane(CROWN), T + 300 + 1, new Memory()), [{ kind: "open", slotId: 8, lockTs: T + 600, closeTs: T + 900 }]);
+  assert.deepEqual(decideMarket(BIRTHS_1H, lane(BIRTHS_1H), T + 1, new Memory()), [{ kind: "open", slotId: 0, lockTs: T + 3600, closeTs: T + 7200 + 300 }]);
+  assert.deepEqual(decideMarket(CLUB, lane(CLUB), T + 1, new Memory()), [{ kind: "open", slotId: 4, lockTs: T + 3600, closeTs: T + 7200 + 60 }]);
+  assert.deepEqual(decideMarket(RACE, lane(RACE), T + 1, new Memory()), [{ kind: "open", slotId: 16, lockTs: T + 1800, closeTs: T + 3600 }]);
 });
 
-test("48: restarted mid-window opens the current boundary if >= 2 min of betting is left", () => {
-  const now = T + BETTING_SECONDS - MIN_BETTING_LEFT - 5;
-  const a = decideMarket(2, market(2), now, fresh(now), new Memory());
-  assert.deepEqual(kinds(a), ["open:8"]);
+test("48: no second round for the same boundary, and no reopening a boundary whose round already finished", () => {
+  const s = lane(RACE, { 0: roundIn(RACE, T + 1800) });
+  assert.ok(!decideMarket(RACE, s, T + 30, new Memory()).some((x) => x.kind === "open"));
+  const done = lane(RACE, { 2: { status: "free", roundNumber: 9, lockTs: T + 1800, closeTs: T + 3600 } });
+  assert.ok(!decideMarket(RACE, done, T + 600, new Memory()).some((x) => x.kind === "open"));
 });
 
-test("48: restarted with < 2 min of betting left waits for the next boundary", () => {
-  const now = T + BETTING_SECONDS - MIN_BETTING_LEFT + 5;
-  const a = decideMarket(2, market(2), now, fresh(now), new Memory());
-  assert.ok(!a.some((x) => x.kind === "open"), `got ${kinds(a)}`);
+test("48: a restart mid-window opens the round only with enough betting time left", () => {
+  const c = clockFor(BIRTHS_15M);
+  assert.deepEqual(kinds(decideMarket(BIRTHS_15M, lane(BIRTHS_15M), T + c.betting - c.minBettingLeft - 5, new Memory())), ["open:12"]);
+  assert.deepEqual(kinds(decideMarket(BIRTHS_15M, lane(BIRTHS_15M), T + c.betting - c.minBettingLeft + 5, new Memory())), []);
+  const cr = clockFor(CROWN); // Crown: 100 s
+  assert.deepEqual(kinds(decideMarket(CROWN, lane(CROWN), T + cr.betting - 101, new Memory())), ["open:8"]);
+  assert.deepEqual(kinds(decideMarket(CROWN, lane(CROWN), T + cr.betting - 99, new Memory())), []);
 });
 
-test("no free slot at a boundary is reported, not silently skipped", () => {
+test("no free table at a boundary is reported, not silently skipped", () => {
   const busy = { status: "locked" as const, roundNumber: 3, lockTs: T - 100, closeTs: T + 5000 };
-  const s = market(0, { 0: busy, 1: busy, 2: busy, 3: busy });
-  const a = decideMarket(0, s, T + 3, fresh(T + 3), new Memory());
-  assert.ok(a.some((x) => x.kind === "no_free_slot"), `got ${kinds(a)}`);
+  const s = lane(CROWN, { 0: busy, 1: busy, 2: busy, 3: busy });
+  assert.ok(decideMarket(CROWN, s, T + 3, new Memory()).some((x) => x.kind === "no_free_slot"));
 });
 
 // ------------------------------------------------------------------ the bar (publish rule)
 
-test("bar: one waiting bet is NOT published (its size would be public)", () => {
-  const lock = T + BETTING_SECONDS;
+test("bar: one waiting bet is NOT published, two are, and not again until two more", () => {
   const mem = new Memory();
-  const s = market(0, { 0: openRound(lock, { playerCount: 0 }) });
-  decideMarket(0, s, T + 10, fresh(T + 10), mem); // keeper sees the round with 0 bets
+  const s = lane(BIRTHS_15M, { 0: roundIn(BIRTHS_15M, T + 900, { playerCount: 0 }) });
+  decideMarket(BIRTHS_15M, s, T + 10, mem);
   s[0].playerCount = 1;
-  const a = decideMarket(0, s, T + 20, fresh(T + 20), mem);
-  assert.ok(!a.some((x) => x.kind === "publish"), `got ${kinds(a)}`);
-});
-
-test("bar: two waiting bets are published, and not again until two more", () => {
-  const lock = T + BETTING_SECONDS;
-  const mem = new Memory();
-  const s = market(0, { 0: openRound(lock, { playerCount: 0 }) });
-  decideMarket(0, s, T + 10, fresh(T + 10), mem);
+  assert.ok(!decideMarket(BIRTHS_15M, s, T + 20, mem).some((x) => x.kind === "publish"));
   s[0].playerCount = 2;
-  const a = decideMarket(0, s, T + 20, fresh(T + 20), mem);
-  assert.deepEqual(kinds(a), ["publish:0"]);
+  const a = decideMarket(BIRTHS_15M, s, T + 30, mem);
+  assert.deepEqual(kinds(a), ["publish:12"]);
   noteDone(a[0], s, mem);
   s[0].playerCount = 3;
-  assert.ok(!decideMarket(0, s, T + 30, fresh(T + 30), mem).some((x) => x.kind === "publish"));
+  assert.ok(!decideMarket(BIRTHS_15M, s, T + 40, mem).some((x) => x.kind === "publish"));
   s[0].playerCount = 4;
-  assert.deepEqual(kinds(decideMarket(0, s, T + 40, fresh(T + 40), mem)), ["publish:0"]);
+  assert.deepEqual(kinds(decideMarket(BIRTHS_15M, s, T + 50, mem)), ["publish:12"]);
 });
 
 test("48: after a restart the keeper never publishes bets it can't prove are >= 2 (lock publishes them anyway)", () => {
-  const lock = T + BETTING_SECONDS;
-  const mem = new Memory(); // fresh process: doesn't know what was published before
-  const s = market(0, { 0: openRound(lock, { playerCount: 5 }) });
-  assert.ok(!decideMarket(0, s, T + 100, fresh(T + 100), mem).some((x) => x.kind === "publish"));
-  s[0].playerCount = 6;
-  assert.ok(!decideMarket(0, s, T + 110, fresh(T + 110), mem).some((x) => x.kind === "publish"));
+  const mem = new Memory();
+  const s = lane(BIRTHS_15M, { 0: roundIn(BIRTHS_15M, T + 900, { playerCount: 5 }) });
+  assert.ok(!decideMarket(BIRTHS_15M, s, T + 100, mem).some((x) => x.kind === "publish"));
   s[0].playerCount = 7;
-  assert.deepEqual(kinds(decideMarket(0, s, T + 120, fresh(T + 120), mem)), ["publish:0"]);
+  assert.deepEqual(kinds(decideMarket(BIRTHS_15M, s, T + 120, mem)), ["publish:12"]);
 });
 
-// ------------------------------------------------------------------ lock / settle / stale price (49)
+// ------------------------------------------------------------------ lock / settle / late keeper
 
-test("locks at lock time with a fresh price", () => {
-  const lock = T + BETTING_SECONDS;
-  const s = market(0, { 0: openRound(lock) });
-  // lock time is also the next boundary, so the next round opens in another slot in the same tick
-  assert.deepEqual(kinds(decideMarket(0, s, lock + 1, fresh(lock + 1), new Memory())), ["lock:0", "open:1"]);
+test("locks at lock time (the next round opens in another table the same tick), never early", () => {
+  const s = lane(BIRTHS_15M, { 0: roundIn(BIRTHS_15M, T + 900) });
+  assert.ok(!decideMarket(BIRTHS_15M, s, T + 899, new Memory()).some((x) => x.kind === "lock"));
+  assert.deepEqual(kinds(decideMarket(BIRTHS_15M, s, T + 901, new Memory())), ["lock:12", "open:13"]);
 });
 
-test("does not lock early", () => {
-  const lock = T + BETTING_SECONDS;
-  const s = market(0, { 0: openRound(lock) });
-  assert.ok(!decideMarket(0, s, lock - 1, fresh(lock - 1), new Memory()).some((x) => x.kind === "lock"));
+test("late lock: the 60 s window passes -> a moment's wait, then the round is settled as void", () => {
+  const lock = T + 900;
+  const s = lane(BIRTHS_15M, { 0: roundIn(BIRTHS_15M, lock) });
+  assert.deepEqual(kinds(decideMarket(BIRTHS_15M, s, lock + LOCK_WINDOW, new Memory())).filter((k) => !k.startsWith("open")), ["lock:12"]);
+  assert.deepEqual(decideMarket(BIRTHS_15M, s, lock + LOCK_WINDOW + 1, new Memory()).filter((x) => x.kind === "lock" || x.kind === "settle"), []);
+  assert.deepEqual(decideMarket(BIRTHS_15M, s, lock + LOCK_WINDOW + 2, new Memory()).filter((x) => x.kind === "settle"),
+    [{ kind: "settle", slotId: 12, late: true }]);
 });
 
-test("49: stale price at lock = wait, never lock on it", () => {
-  const lock = T + BETTING_SECONDS;
-  const s = market(0, { 0: openRound(lock) });
-  for (const dt of [1, 20, 59]) {
-    const a = decideMarket(0, s, lock + dt, stale(lock + dt), new Memory());
-    assert.ok(!a.some((x) => x.kind === "lock" || x.kind === "settle"), `t+${dt}: got ${kinds(a)}`);
-    assert.ok(a.some((x) => x.kind === "wait"), `t+${dt}: should say it is waiting`);
-  }
-});
-
-test("49: missing feed or non-positive price counts as stale", () => {
-  const now = T;
-  assert.equal(priceFresh(null, now), false);
-  assert.equal(priceFresh({ price: 0n, publishTs: now }, now), false);
-  assert.equal(priceFresh({ price: -5n, publishTs: now }, now), false);
-  assert.equal(priceFresh({ price: 5n, publishTs: now - 1 }, now), true);
-  assert.equal(priceFresh({ price: 5n, publishTs: now + 120 }, now), false); // from the future
-});
-
-test("49 + late keeper: past the lock window the round is settled as void (no price used)", () => {
-  const lock = T + BETTING_SECONDS;
-  const s = market(0, { 0: openRound(lock) });
-  const a = decideMarket(0, s, lock + KEEPER_WINDOW + 2, stale(lock + KEEPER_WINDOW + 2), new Memory());
-  assert.deepEqual(a.filter((x) => x.kind === "settle"), [{ kind: "settle", slotId: 0, late: true }]);
-});
-
-test("settles at close time with a fresh price; waits on a stale one; voids past the window", () => {
-  const lock = T + BETTING_SECONDS;
-  const close = lock + RUN_SECONDS;
-  const s = market(0, { 0: { ...openRound(lock), status: "locked" } });
-  assert.ok(!decideMarket(0, s, close - 1, fresh(close - 1), new Memory()).some((x) => x.kind === "settle"));
-  assert.deepEqual(decideMarket(0, s, close + 1, fresh(close + 1), new Memory()).filter((x) => x.kind === "settle"),
-    [{ kind: "settle", slotId: 0, late: false }]);
-  const st = decideMarket(0, s, close + 30, stale(close + 30), new Memory());
-  assert.ok(!st.some((x) => x.kind === "settle") && st.some((x) => x.kind === "wait"), `stale: got ${kinds(st)}`);
-  assert.deepEqual(decideMarket(0, s, close + KEEPER_WINDOW + 2, stale(close + KEEPER_WINDOW + 2), new Memory()).filter((x) => x.kind === "settle"),
-    [{ kind: "settle", slotId: 0, late: true }]);
+test("settling opens at close_ts and lasts 5 minutes; after that the round is settled as void", () => {
+  const lock = T + 900;
+  const close = lock + 900 + 300;
+  const s = lane(BIRTHS_15M, { 0: { ...roundIn(BIRTHS_15M, lock), status: "locked" } });
+  const settles = (now: number) => decideMarket(BIRTHS_15M, s, now, new Memory()).filter((x) => x.kind === "settle");
+  assert.deepEqual(settles(close - 1), []);
+  assert.deepEqual(settles(close), [{ kind: "settle", slotId: 12, late: false }]);
+  assert.deepEqual(settles(close + SETTLE_WINDOW), [{ kind: "settle", slotId: 12, late: false }]);
+  assert.deepEqual(settles(close + SETTLE_WINDOW + 1), []);
+  assert.deepEqual(settles(close + SETTLE_WINDOW + 2), [{ kind: "settle", slotId: 12, late: true }]);
 });
 
 // ------------------------------------------------------------------ pay-out + close (47, 48)
 
-test("48: a settled round with some players already paid pays only the rest, then closes", () => {
-  const s = market(0, { 1: { status: "settled", roundNumber: 4, lockTs: T - 2000, closeTs: T - 200, playerCount: 3, paid: [true, false, false] } });
-  assert.deepEqual(kinds(decideMarket(0, s, T + 5, fresh(T + 5), new Memory())).filter((k) => !k.startsWith("open")), ["pay:1:1", "pay:1:2"]);
+test("48: a settled round with some players already paid pays only the rest, then closes; empty rounds just close", () => {
+  const s = lane(BIRTHS_1H, { 1: { status: "settled", roundNumber: 4, lockTs: T - 4000, closeTs: T - 200, playerCount: 3, paid: [true, false, false] } });
+  assert.deepEqual(kinds(decideMarket(BIRTHS_1H, s, T + 5, new Memory())).filter((k) => !k.startsWith("open")), ["pay:1:1", "pay:1:2"]);
   s[1].paid = [true, true, true];
-  assert.deepEqual(kinds(decideMarket(0, s, T + 6, fresh(T + 6), new Memory())).filter((k) => !k.startsWith("open")), ["close:1"]);
+  assert.deepEqual(kinds(decideMarket(BIRTHS_1H, s, T + 6, new Memory())).filter((k) => !k.startsWith("open")), ["close:1"]);
+  const e = lane(BIRTHS_1H, { 3: { status: "settled", roundNumber: 2, lockTs: T - 4000, closeTs: T - 200, playerCount: 0 } });
+  assert.ok(kinds(decideMarket(BIRTHS_1H, e, T + 5, new Memory())).includes("close:3"));
 });
 
-test("an empty settled round goes straight to close", () => {
-  const s = market(0, { 3: { status: "settled", roundNumber: 2, lockTs: T - 2000, closeTs: T - 200, playerCount: 0 } });
-  assert.ok(kinds(decideMarket(0, s, T + 5, fresh(T + 5), new Memory())).includes("close:3"));
-});
+// ------------------------------------------------------------------ a day of rounds
 
-test("several slots of one market each get their own step in one tick", () => {
-  const lock = T + BETTING_SECONDS;
-  const s = market(0, {
-    0: { status: "settled", roundNumber: 1, lockTs: T - 1800, closeTs: T, playerCount: 0 },
-    1: { ...openRound(T), status: "locked", lockTs: T - 900 + 0, closeTs: T + 900 },
-    2: openRound(lock),
-  });
-  const a = kinds(decideMarket(0, s, T + 5, fresh(T + 5), new Memory()));
-  assert.ok(a.includes("close:0"), `got ${a}`);
-  assert.ok(!a.some((k) => k.startsWith("open")), `boundary T already has a round: got ${a}`);
-});
-
-// ------------------------------------------------------------------ fast devnet mode (his yes, 4 Dec)
-
-test("fast mode opens at its 3-minute boundary: lock +3 min, close +5 min after", () => {
-  const t = T; // T is also a 3-minute boundary
-  const a = decideMarket(0, market(0), t + 2, fresh(t + 2), new Memory(), FAST);
-  assert.deepEqual(a, [{ kind: "open", slotId: 0, lockTs: t + FAST.betting, closeTs: t + FAST.betting + FAST.run }]);
-});
-
-test("fast mode does not open with under a minute of betting left", () => {
-  const now = T + FAST.betting - FAST.minBettingLeft + 3;
-  assert.ok(!decideMarket(0, market(0), now, fresh(now), new Memory(), FAST).some((x) => x.kind === "open"));
-});
-
-test("fast mode is refused on mainnet; normal is the default everywhere", () => {
-  assert.equal(timingFor(undefined, "devnet"), NORMAL);
-  assert.equal(timingFor("normal", "mainnet"), NORMAL);
-  assert.equal(timingFor("fast", "devnet"), FAST);
-  assert.throws(() => timingFor("fast", "mainnet"));
-  assert.throws(() => timingFor("warp", "devnet"));
-});
-
-/**
- * Two simulated hours of one market, ticking every 2 s, every step landing at once except pay-out+close, which
- * take `payoutSeconds` after settle (a full 32-player round pays in ~16 s). Counts rounds and slot shortages.
- */
-function simulate(timing: Timing, payoutSeconds: number) {
-  const s = market(0);
+/** `hours` simulated hours of one lane, ticking every 2 s; settle lands `settleSeconds` after it is due (the
+ * CoinGecko census) and pay-out + close `payoutSeconds` after that. Counts rounds, table shortages and voids. */
+function simulate(m: number, hours: number, settleSeconds: number, payoutSeconds: number) {
+  const s = lane(m);
   const mem = new Memory();
+  const dueAt = new Map<number, number>();
   const settledAt = new Map<number, number>();
   let opens = 0, shortages = 0, voids = 0;
-  for (let now = T; now < T + 7200; now += 2) {
-    for (const a of decideMarket(0, s, now, fresh(now), mem, timing)) {
+  for (let now = T; now < T + hours * 3600; now += 2) {
+    for (const a of decideMarket(m, s, now, mem)) {
       if (a.kind === "no_free_slot") shortages++;
       if (!("slotId" in a)) continue;
       const x = s.find((q) => q.slotId === a.slotId)!;
       if (a.kind === "open") { Object.assign(x, { status: "open", roundNumber: x.roundNumber + 1, openTs: now, lockTs: a.lockTs, closeTs: a.closeTs, playerCount: 0, paid: [] }); opens++; }
       if (a.kind === "lock") x.status = "locked";
-      if (a.kind === "settle") { x.status = "settled"; settledAt.set(x.slotId, now); if (a.late) voids++; }
+      if (a.kind === "settle") {
+        if (a.late) { x.status = "settled"; settledAt.set(x.slotId, now); voids++; continue; }
+        if (!dueAt.has(x.slotId)) dueAt.set(x.slotId, now);
+        if (now - dueAt.get(x.slotId)! >= settleSeconds) { x.status = "settled"; settledAt.set(x.slotId, now); dueAt.delete(x.slotId); }
+      }
       if (a.kind === "close" && now - (settledAt.get(x.slotId) ?? now) >= payoutSeconds) x.status = "free";
     }
   }
   return { opens, shortages, voids };
 }
 
-test("normal timing: 8 rounds in 2 hours, never short of a slot, nothing late", () => {
-  assert.deepEqual(simulate(NORMAL, 20), { opens: 8, shortages: 0, voids: 0 });
+test("6 hours of every market with a 90 s CoinGecko census and 30 s pay-outs: never short of a table, nothing late", () => {
+  assert.deepEqual(simulate(BIRTHS_1H, 6, 90, 30), { opens: 6, shortages: 0, voids: 0 });
+  assert.deepEqual(simulate(CLUB, 6, 90, 30), { opens: 6, shortages: 0, voids: 0 });
+  assert.deepEqual(simulate(CROWN, 6, 10, 30), { opens: 72, shortages: 0, voids: 0 });
+  assert.deepEqual(simulate(BIRTHS_15M, 6, 60, 30), { opens: 24, shortages: 0, voids: 0 });
+  assert.deepEqual(simulate(RACE, 6, 10, 30), { opens: 12, shortages: 0, voids: 0 });
 });
 
-test("fast timing: 40 rounds in 2 hours, never short of a slot even with 20 s pay-outs, nothing late", () => {
-  assert.deepEqual(simulate(FAST, 20), { opens: 40, shortages: 0, voids: 0 });
-});
-
-// ------------------------------------------------------------------ errors (47)
+// ------------------------------------------------------------------ errors (47), program codes renumbered 6 Dec
 
 const programErr = (code: number, name: string) => ({
   message: `failed on chain: {"InstructionError":[0,{"Custom":${code}}]}`,
@@ -246,11 +190,12 @@ const programErr = (code: number, name: string) => ({
 test("47: repeating a step that already landed counts as done, not as a failure", () => {
   const cases: [Action, number, string][] = [
     [{ kind: "open", slotId: 0, lockTs: 1, closeTs: 2 }, 6005, "SlotBusy"],
-    [{ kind: "lock", slotId: 0 }, 6021, "WrongState"],
-    [{ kind: "settle", slotId: 0, late: false }, 6021, "WrongState"],
-    [{ kind: "pay", slotId: 0, index: 1 }, 6022, "AlreadyPaid"],
-    [{ kind: "close", slotId: 0 }, 6021, "WrongState"],
-    [{ kind: "publish", slotId: 0 }, 6021, "WrongState"],
+    [{ kind: "lock", slotId: 0 }, 6018, "WrongState"],
+    [{ kind: "settle", slotId: 0, late: false }, 6018, "WrongState"],
+    [{ kind: "pay", slotId: 0, index: 1 }, 6019, "AlreadyPaid"],
+    [{ kind: "close", slotId: 0 }, 6018, "WrongState"],
+    [{ kind: "close", slotId: 0 }, 6020, "UnpaidPlayers"],
+    [{ kind: "lock", slotId: 0 }, 6023, "TooLate"], // next tick settles it as void
   ];
   for (const [a, code, name] of cases) {
     const e = programErr(code, name);
@@ -258,35 +203,26 @@ test("47: repeating a step that already landed counts as done, not as a failure"
   }
 });
 
-test("47/49: too early, stale price and network trouble are retried; real faults fail loudly", () => {
+test("47: too early and network trouble are retried; a report the program refuses and other faults fail loudly", () => {
   const lock: Action = { kind: "lock", slotId: 0 };
-  const early = programErr(6020, "TooEarly");
-  const st = programErr(6018, "StalePrice");
+  const early = programErr(6017, "TooEarly");
   assert.equal(classifyError(lock, early.message, early.logs), "retry");
-  assert.equal(classifyError(lock, st.message, st.logs), "retry");
   assert.equal(classifyError(lock, "429 Too Many Requests", []), "retry");
   assert.equal(classifyError(lock, "fetch failed", []), "retry");
-  assert.equal(classifyError(lock, "lock: not confirmed in 60 s", []), "retry");
-  const late = programErr(6027, "TooLate");
-  assert.equal(classifyError(lock, late.message, late.logs), "already_done"); // next tick settles it as void
+  const bad = programErr(6025, "BadMarketData");
+  assert.equal(classifyError(lock, bad.message, bad.logs), "fail");
   const nk = programErr(6000, "NotKeeper");
   assert.equal(classifyError(lock, nk.message, nk.logs), "fail");
-  const wf = programErr(6017, "WrongFeed");
-  assert.equal(classifyError(lock, wf.message, wf.logs), "fail");
+  // hex form: 0x1782 = 6018 WrongState, 0x1781 = 6017 TooEarly
+  assert.equal(classifyError({ kind: "close", slotId: 0 }, "Simulation failed: custom program error: 0x1782", []), "already_done");
+  assert.equal(classifyError(lock, "Simulation failed: custom program error: 0x1781", []), "retry");
 });
 
-test("47: an error code is read from the hex form too (custom program error: 0x1785)", () => {
-  assert.equal(classifyError({ kind: "close", slotId: 0 }, "Simulation failed: custom program error: 0x1785", []), "already_done");
-  assert.equal(classifyError({ kind: "lock", slotId: 0 }, "Simulation failed: custom program error: 0x1784", []), "retry");
-});
+// ------------------------------------------------------------------ lanes: SOL set 0, USDC set 1
 
-// ------------------------------------------------------------------ lanes (5 Dec: USDC tables + SOL tables)
-
-test("two lanes on the same market open their own rounds: the SOL-table lane uses slots 12-15, not 0-3", () => {
-  // slots carry lane = floor(id / 4); market = lane % 3. Lane 0 (SOL/USDC) already has this boundary's round.
-  const withLane = (s: SlotView) => ({ ...s, lane: Math.floor(s.slotId / 4), market: Math.floor(s.slotId / 4) % 3 });
-  const all = [...market(0, { 0: openRound(T + BETTING_SECONDS) }), ...market(3)].map(withLane);
-  assert.deepEqual(kinds(decideMarket(0, all, T + 30, fresh(T + 30), new Memory())), []);
-  assert.deepEqual(decideMarket(3, all, T + 30, fresh(T + 30), new Memory()),
-    [{ kind: "open", slotId: 12, lockTs: T + BETTING_SECONDS, closeTs: T + BETTING_SECONDS + RUN_SECONDS }]);
+test("the SOL and USDC lanes of one market open their own rounds in their own tables", () => {
+  const usdc = [0, 1, 2, 3].map((i) => slot(20 + 4 * CROWN + i)); // lane 7 = Crown/USDC, tables 28-31
+  const all = [...lane(CROWN, { 0: roundIn(CROWN, T + 300) }), ...usdc];
+  assert.deepEqual(kinds(decideMarket(CROWN, all, T + 30, new Memory())), []);
+  assert.deepEqual(decideMarket(7, all, T + 30, new Memory()), [{ kind: "open", slotId: 28, lockTs: T + 300, closeTs: T + 600 }]);
 });

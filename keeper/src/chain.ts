@@ -47,15 +47,13 @@ export const IDL = JSON.parse(fs.readFileSync(process.env.IDL_PATH || path.join(
 export const PROGRAM_ID = new PublicKey(IDL.address);
 
 import { SLOT_IDS as ALL_SLOTS, marketOfSlot as marketIndexOfSlot } from "./keeper/lanes.js";
+import { CG_MARKETS } from "./cg/markets.js";
 export { LANES, NATIVE_MINT, currencyOf, laneName, laneOf, setOf, units } from "./keeper/lanes.js";
 
 export const SLOTS_PER_MARKET = 4;
-export const MARKETS = [
-  { id: 0, name: "SOL", feed: new PublicKey("ENYwebBThHzmzwPLAQvCucUTsjyfBSZdD9ViXksS4jPu") },
-  { id: 1, name: "BTC", feed: new PublicKey("71wtTRDY8Gxgw56bXFt2oc6qeAbTxzStdNiC425Z51sr") },
-  { id: 2, name: "WIF", feed: new PublicKey("Cy6KSY9DCcJ5HiKL3H4ir6XiSC1PczCCJj7LEe9Y8A7x") },
-] as const;
-/** 24 slots: 0-11 USDC tables (test-USDC on devnet), 12-23 SOL tables; see keeper/lanes.ts. */
+/** The five CoinGecko markets (7 Dec, PLAN 14; cg/markets.ts). No price feeds any more. */
+export const MARKETS = CG_MARKETS.map((m) => ({ id: m.id, name: m.name, key: m.key }));
+/** 40 tables: 0-19 SOL tables, 20-39 USDC tables (test-USDC on devnet); see keeper/lanes.ts. */
 export const SLOT_IDS = ALL_SLOTS;
 export const marketOfSlot = (slotId: number) => MARKETS[marketIndexOfSlot(slotId)];
 
@@ -217,7 +215,8 @@ export const bool = (v: boolean) => Buffer.from([v ? 1 : 0]);
 
 const pda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0];
 export const configPda = pda([Buffer.from("config")]);
-export const slotPda = (slotId: number) => pda([Buffer.from("slot"), u16(slotId)]);
+/** Seed "table" since 6 Dec (the CoinGecko tables live at fresh addresses; program constants.rs SLOT_SEED). */
+export const slotPda = (slotId: number) => pda([Buffer.from("table"), u16(slotId)]);
 export const poolPda = (slotId: number) => pda([Buffer.from("pool"), slotPda(slotId).toBuffer()]);
 export const poolPermission = (slotId: number) => permissionPdaFromAccount(poolPda(slotId));
 export const betPda = (slotId: number, player: PublicKey) => pda([Buffer.from("bet"), slotPda(slotId).toBuffer(), player.toBuffer()]);

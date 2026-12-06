@@ -1,72 +1,79 @@
 // Watcher + report tests: what counts as trouble, the money check at every reveal, why a round was voided,
-// and the report a check-in reads.
+// and the report a check-in reads. 7 Dec: five CoinGecko markets, each lane on its own clock; CoinGecko health
+// replaces the price-feed age.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Ev, findAnomalies, moneyOk, summarize, voidReason, WatchInput } from "./watch.js";
-import { BETTING_SECONDS, FAST, RUN_SECONDS, SlotView } from "./decide.js";
+import { CG_DAILY_BUDGET, CG_DOWN_AFTER, Ev, findAnomalies, moneyOk, summarize, voidReason, WatchInput } from "./watch.js";
+import { LOCK_WINDOW, SETTLE_WINDOW, clockFor, SlotView } from "./decide.js";
 
-const T = 1_765_000_800;
+const T = 1_765_000_800 + 60 * 7; // 7 minutes past an hour boundary
 const RESULT_UP = 1, RESULT_DOWN = 2, RESULT_VOID = 3;
 
-function slots(over: Record<number, Partial<SlotView & { lamports: number }>> = {}): WatchInput["slots"] {
-  // every market has a round for the current boundary unless overridden
-  return Array.from({ length: 12 }, (_, id) => ({
-    slotId: id, market: Math.floor(id / 4), status: id % 4 === 0 ? "open" : "free", roundNumber: 1,
-    openTs: T, lockTs: id % 4 === 0 ? T + BETTING_SECONDS : 0, closeTs: id % 4 === 0 ? T + BETTING_SECONDS + RUN_SECONDS : 0,
-    playerCount: 0, paid: [], lamports: 4_000_000, ...(over[id] ?? {}),
-  })) as WatchInput["slots"];
+/** The 20 SOL tables (lanes 0-4, one per market); each lane's first table holds the round for its current boundary. */
+function slots(now: number, over: Record<number, Partial<SlotView & { lamports: number }>> = {}): WatchInput["slots"] {
+  return Array.from({ length: 20 }, (_, id) => {
+    const m = Math.floor(id / 4);
+    const c = clockFor(m);
+    const lockTs = Math.floor(now / c.spacing) * c.spacing + c.betting;
+    const first = id % 4 === 0;
+    return {
+      slotId: id, lane: m, market: m, status: first ? "open" : "free", roundNumber: 1,
+      openTs: now, lockTs: first ? lockTs : 0, closeTs: first ? lockTs + c.run + c.delay : 0,
+      playerCount: 0, paid: [], lamports: 4_000_000, ...(over[id] ?? {}),
+    };
+  }) as WatchInput["slots"];
 }
-const healthy = (now: number, s = slots()): WatchInput => ({ now, slots: s, feedAge: { 0: 1, 1: 1, 2: 1 }, keeperLamports: 20_000_000 });
-const codes = (w: WatchInput) => findAnomalies(w).map((a) => `${a.code}${a.slotId !== undefined ? ":" + a.slotId : a.market !== undefined ? ":m" + a.market : ""}`);
+const healthy = (now: number, s = slots(now)): WatchInput => ({ now, slots: s, cg: { lastOkAgo: 5, callsToday: 1_000 }, keeperLamports: 20_000_000 });
+const codes = (w: WatchInput) => findAnomalies(w).map((a) => `${a.code}${a.slotId !== undefined ? ":" + a.slotId : a.lane !== undefined ? ":l" + a.lane : ""}`);
 
 test("a healthy game raises nothing", () => {
-  assert.deepEqual(codes(healthy(T + 100)), []);
+  assert.deepEqual(codes(healthy(T)), []);
 });
 
 test("a round still open well past its lock window is stuck", () => {
   const lock = T - 300;
-  const s = slots({ 0: { status: "open", lockTs: lock, closeTs: lock + RUN_SECONDS }, 1: { status: "open", lockTs: T + BETTING_SECONDS } });
-  assert.ok(codes(healthy(lock + 60 + 31, s)).includes("stuck_open:0"));
-  assert.ok(!codes(healthy(lock + 60 + 10, s)).includes("stuck_open:0")); // keeper still has time to void it
+  const s = slots(T, { 1: { status: "open", lockTs: lock, closeTs: lock + 3900 } });
+  assert.ok(codes(healthy(lock + LOCK_WINDOW + 31, s)).includes("stuck_open:1"));
+  assert.ok(!codes(healthy(lock + LOCK_WINDOW + 10, s)).includes("stuck_open:1")); // keeper still has time to void it
 });
 
-test("a locked round well past its close window is stuck", () => {
-  const close = T - 200;
-  const s = slots({ 1: { status: "locked", lockTs: close - RUN_SECONDS, closeTs: close } });
-  assert.ok(codes(healthy(close + 60 + 31, s)).includes("stuck_locked:1"));
+test("a locked round well past its settle window is stuck (5 minutes to settle, then the grace)", () => {
+  const close = T - 400;
+  const s = slots(T, { 1: { status: "locked", lockTs: close - 900, closeTs: close } });
+  assert.ok(!codes(healthy(close + 200, s)).includes("stuck_locked:1"), "still inside the settle window");
+  assert.ok(codes(healthy(close + SETTLE_WINDOW + 31, s)).includes("stuck_locked:1"));
 });
 
 test("players still unpaid 5 minutes after close are flagged", () => {
   const close = T - 400;
-  const s = slots({ 2: { status: "settled", lockTs: close - RUN_SECONDS, closeTs: close, playerCount: 2, paid: [true, false] } });
+  const s = slots(T, { 2: { status: "settled", lockTs: close - 900, closeTs: close, playerCount: 2, paid: [true, false] } });
   assert.ok(codes(healthy(T, s)).includes("unpaid:2"));
 });
 
-test("a market with no round for the current boundary (after the first minute) is flagged", () => {
-  const s = slots({ 4: { status: "free", lockTs: 0, closeTs: 0 } }); // BTC has nothing open
-  assert.ok(codes(healthy(T + 90, s)).includes("no_round:m1"));
-  assert.ok(!codes(healthy(T + 30, s)).includes("no_round:m1"));
+test("a lane with no round for its own current boundary (after the first minute) is flagged", () => {
+  // Crown (lane 2) runs 5-minute rounds: T is 2 minutes into a Crown boundary
+  const s = slots(T, { 8: { status: "free", lockTs: 0, closeTs: 0 } });
+  assert.ok(codes(healthy(T, s)).includes("no_round:l2"));
+  // 30 s into a boundary is too early to call it
+  const t2 = 1_765_000_800 + 30;
+  assert.ok(!codes(healthy(t2, slots(t2, { 8: { status: "free", lockTs: 0, closeTs: 0 } }))).includes("no_round:l2"));
 });
 
-test("fast mode: 'no round' is judged against the 3-minute boundary", () => {
-  const fastSlots = slots({ 0: { lockTs: T + FAST.betting }, 4: { lockTs: T + FAST.betting }, 8: { status: "free", lockTs: 0, closeTs: 0 } });
-  const w = { ...healthy(T + 90, fastSlots), timing: FAST };
-  const c = findAnomalies(w).map((a) => `${a.code}:m${a.market}`);
-  assert.deepEqual(c.filter((x) => x.startsWith("no_round")), ["no_round:m2"]);
-});
-
-test("low slot reserve, stale or unreadable feed, low keeper SOL", () => {
-  const w = healthy(T + 100, slots({ 5: { lamports: 400_000 } }));
-  w.feedAge = { 0: 1, 1: 95, 2: null };
+test("CoinGecko not answering, or the day's calls past the budget, low table reserve and low keeper SOL", () => {
+  const w = healthy(T, slots(T, { 5: { lamports: 400_000 } }));
   w.keeperLamports = 1_000_000;
+  w.cg = { lastOkAgo: CG_DOWN_AFTER + 1, callsToday: CG_DAILY_BUDGET + 1 };
   const c = codes(w);
-  for (const want of ["low_reserve:5", "stale_feed:m1", "stale_feed:m2", "keeper_low_sol"]) assert.ok(c.includes(want), `missing ${want} in ${c}`);
+  for (const want of ["low_reserve:5", "cg_down", "cg_budget", "keeper_low_sol"]) assert.ok(c.includes(want), `missing ${want} in ${c}`);
+  assert.ok(!codes({ ...w, cg: { lastOkAgo: CG_DOWN_AFTER - 1, callsToday: 10 } }).includes("cg_down"));
+  // never answered since the start: down once the keeper has been up long enough
+  assert.ok(codes({ ...w, cg: { lastOkAgo: null, callsToday: 0 } }).includes("cg_down"));
 });
 
 // ------------------------------------------------------------------ reveal checks
 
 const reveal = (over: Partial<Parameters<typeof moneyOk>[0]> = {}) => ({
-  playerCount: 2, result: RESULT_UP, lockPrice: 100n, closePrice: 110n, realUp: 13_000_000n, realDown: 7_000_000n,
+  playerCount: 2, result: RESULT_UP, voidReason: 0, realUp: 13_000_000n, realDown: 7_000_000n,
   fee: 600_000n, dust: 0n, finalPayout: [0n, 19_400_000n], ...over,
 });
 
@@ -77,14 +84,15 @@ test("money check: payouts + fee + dust must equal the pot exactly", () => {
   assert.equal(moneyOk(reveal({ playerCount: 0, realUp: 0n, realDown: 0n, fee: 0n, finalPayout: [], result: RESULT_VOID })), true);
 });
 
-test("why a round was voided", () => {
+test("why a round was voided: read from the round itself (void_reason, program 6 Dec)", () => {
   assert.equal(voidReason(reveal()), null);
   assert.equal(voidReason(reveal({ result: RESULT_DOWN })), null);
-  assert.equal(voidReason(reveal({ result: RESULT_VOID, playerCount: 0 })), "no_bets");
-  assert.equal(voidReason(reveal({ result: RESULT_VOID, lockPrice: 0n, closePrice: 0n })), "late_lock");
-  assert.equal(voidReason(reveal({ result: RESULT_VOID, closePrice: 0n })), "late_settle");
-  assert.equal(voidReason(reveal({ result: RESULT_VOID, closePrice: 100n })), "flat");
-  assert.equal(voidReason(reveal({ result: RESULT_VOID, realDown: 0n })), "one_sided");
+  assert.equal(voidReason(reveal({ result: RESULT_VOID, voidReason: 1, playerCount: 0 })), "no_bets");
+  assert.equal(voidReason(reveal({ result: RESULT_VOID, voidReason: 1 })), "one_sided");
+  assert.equal(voidReason(reveal({ result: RESULT_VOID, voidReason: 2 })), "late_lock");
+  assert.equal(voidReason(reveal({ result: RESULT_VOID, voidReason: 3 })), "late_settle");
+  assert.equal(voidReason(reveal({ result: RESULT_VOID, voidReason: 4 })), "tie");
+  assert.equal(voidReason(reveal({ result: RESULT_VOID, voidReason: 5 })), "bad_data");
 });
 
 // ------------------------------------------------------------------ the report
@@ -152,28 +160,4 @@ test("seat detail: every seat's call, real side, stake, payout and call-outs, in
       { wallet: "B", call: 1, realSide: 2, amount: 20.5, payout: 0, challenges: [] },
     ],
   });
-});
-
-test("no_round is per lane: the SOL-table lane of a market is flagged even when its USDC lane has a round", () => {
-  const T2 = T + 120;
-  const boundary = Math.floor(T2 / 900) * 900;
-  const s = (id: number, lockTs: number) => ({
-    slotId: id, lane: Math.floor(id / 4), market: Math.floor(id / 4) % 3, status: lockTs ? "open" as const : "free" as const,
-    roundNumber: 1, openTs: 0, lockTs, closeTs: lockTs + 1800, playerCount: 0, paid: [], lamports: 5_000_000,
-  });
-  const slots = [0, 4, 8, 12, 16, 20].map((id) => s(id, id === 12 ? 0 : boundary + 900));
-  const c = findAnomalies({ now: T2, slots, feedAge: { 0: 1, 1: 1, 2: 1 }, keeperLamports: 1e9 }).map((a) => `${a.code}:l${a.lane}:m${a.market}`);
-  assert.deepEqual(c, ["no_round:l3:m0"]);
-});
-
-test("retired lanes (old set 0) are never flagged for a missing round", () => {
-  const T2 = T + 120;
-  const boundary = Math.floor(T2 / 900) * 900;
-  const s = (id: number, lockTs: number) => ({
-    slotId: id, lane: Math.floor(id / 4), market: Math.floor(id / 4) % 3, status: lockTs ? "open" as const : "free" as const,
-    roundNumber: 1, openTs: 0, lockTs, closeTs: lockTs + 1800, playerCount: 0, paid: [], lamports: 5_000_000,
-  });
-  const slots = [0, 12, 16, 20].map((id) => s(id, id === 0 ? 0 : boundary + 900));
-  const c = findAnomalies({ now: T2, slots, feedAge: { 0: 1, 1: 1, 2: 1 }, keeperLamports: 1e9, activeLanes: [3, 4, 5] }).map((a) => a.code);
-  assert.deepEqual(c, []);
 });

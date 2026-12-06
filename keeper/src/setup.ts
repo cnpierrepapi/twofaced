@@ -166,7 +166,8 @@ async function main() {
   console.log(`keeper ${keeper.publicKey.toBase58()}  treasury ${treasury.publicKey.toBase58()}`);
   if (!(await exists(base, PROGRAM_ID))) throw new Error("program not deployed on this network");
   const usdc = new PublicKey(fs.readFileSync(MINT_FILE, "utf8").trim());
-  const mintOf = (slotId: number) => (setOf(slotId) === 1 ? NATIVE_MINT : usdc);
+  // 7 Dec: set 0 = SOL tables (0-19), set 1 = USDC tables (20-39; test-USDC on devnet)
+  const mintOf = (slotId: number) => (setOf(slotId) === 0 ? NATIVE_MINT : usdc);
   console.log(`test-USDC mint ${usdc.toBase58()} (slots 0-11), wrapped SOL (slots 12-23)`);
   fs.appendFileSync(LEDGER, `--- setup ${new Date().toISOString()} network=${NETWORK} program=${PROGRAM_ID.toBase58()}\n`);
 
@@ -195,7 +196,7 @@ async function main() {
     treasury: treasury.publicKey.toBase58(),
     teeValidator: TEE_VALIDATOR.toBase58(),
     markets: MARKETS.map((m) => ({
-      id: m.id, name: m.name, feed: m.feed.toBase58(),
+      id: m.id, name: m.name, key: m.key,
       slots: SLOT_IDS.filter((s) => marketOfSlot(s).id === m.id).map((s) => ({
         slotId: s, table: laneName(laneOf(s)), mint: mintOf(s).toBase58(), slot: slotPda(s).toBase58(), pool: poolPda(s).toBase58(),
         escrow: ata(slotPda(s), mintOf(s)).toBase58(),

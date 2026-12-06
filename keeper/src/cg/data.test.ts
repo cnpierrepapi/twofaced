@@ -136,6 +136,11 @@ test("client: the key goes in the header only, and calls are counted per UTC day
   assert.ok(!calls[0].url.includes(KEY));
   assert.equal(calls[0].headers["x-cg-pro-api-key"], KEY);
   assert.equal(c.callsToday(), 1);
+  // the watcher asks when CoinGecko last answered well
+  assert.ok(c.lastOkAt()! > 0 && Date.now() - c.lastOkAt()! < 5_000);
+  const never = new CgClient(KEY, { fetchImpl: fakeFetch([{ status: 401, body: {} }], []), sleep: async () => {} });
+  await assert.rejects(never.get("/ping"));
+  assert.equal(never.lastOkAt(), null);
 });
 
 test("client: rate limits and server errors are retried; a refused key is not; errors never carry the key", async () => {

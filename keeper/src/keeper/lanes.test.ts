@@ -1,27 +1,31 @@
-// Table sets (5 Dec, PLAN 13): slots 12-23 = SOL tables (wrapped SOL), 24-35 = USDC tables (test-USDC on devnet).
-// Set 0 (slots 0-11) is retired: on devnet the rollup kept stale copies of the old game's escrows at those addresses,
-// so the keeper leaves it alone (6 Dec: its last 8 rounds can never close there). A "lane" is one market in one table set.
+// Table sets (7 Dec, PLAN 14): CoinGecko markets on fresh "table" addresses. slot_id = set * 20 + market * 4 + index;
+// set 0 = SOL tables (0-19), set 1 = USDC tables (20-39; test-USDC on devnet). A "lane" is one market in one set.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DRAIN_LANES, DRAIN_SLOT_IDS, LANES, SLOT_IDS, currencyOf, laneName, laneOf, marketOfLane, marketOfSlot, pickStake,
-  refillRule, setOf, units,
+  refillRule, setCurrency, setOf, units,
 } from "./lanes.js";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_MINT = "HtpQsMBC48XspTJkHMMwrhieCmXVK7Q1sEm1oG5Rz2rk";
 
-test("24 live slots in 6 lanes: set 1 = SOL tables (12-23), set 2 = USDC tables (24-35); set 0 left alone", () => {
-  assert.equal(SLOT_IDS.length, 24);
-  assert.deepEqual([SLOT_IDS[0], SLOT_IDS[23]], [12, 35]);
-  assert.deepEqual(DRAIN_SLOT_IDS, [], "no retired table is read or retried any more");
-  assert.deepEqual(LANES, [3, 4, 5, 6, 7, 8]);
+test("40 tables in 10 lanes: 5 CoinGecko markets x (SOL set 0, USDC set 1), 4 tables each", () => {
+  assert.equal(SLOT_IDS.length, 40);
+  assert.deepEqual([SLOT_IDS[0], SLOT_IDS[39]], [0, 39]);
+  assert.deepEqual(DRAIN_SLOT_IDS, []);
   assert.deepEqual(DRAIN_LANES, []);
-  assert.deepEqual([12, 16, 23, 24, 28, 35].map(laneOf), [3, 4, 5, 6, 7, 8]);
-  assert.deepEqual([12, 16, 20, 24, 28, 32].map(marketOfSlot), [0, 1, 2, 0, 1, 2]);
-  assert.deepEqual(LANES.map(marketOfLane), [0, 1, 2, 0, 1, 2]);
-  assert.deepEqual([0, 12, 23, 24, 35].map(setOf), [0, 1, 1, 2, 2]);
-  assert.deepEqual(LANES.map(laneName), ["SOL/SOL", "BTC/SOL", "WIF/SOL", "SOL/USDC", "BTC/USDC", "WIF/USDC"]);
+  assert.deepEqual(LANES, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual([0, 4, 8, 12, 16, 19].map(marketOfSlot), [0, 1, 2, 3, 4, 4]);
+  assert.deepEqual([20, 24, 28, 32, 36, 39].map(marketOfSlot), [0, 1, 2, 3, 4, 4]);
+  assert.deepEqual([0, 3, 4, 19, 20, 39].map(laneOf), [0, 0, 1, 4, 5, 9]);
+  assert.deepEqual(LANES.map(marketOfLane), [0, 1, 2, 3, 4, 0, 1, 2, 3, 4]);
+  assert.deepEqual([0, 19, 20, 39].map(setOf), [0, 0, 1, 1]);
+  assert.deepEqual([setCurrency(0), setCurrency(1)], ["SOL", "USDC"]);
+  assert.deepEqual(LANES.map(laneName), [
+    "Births 1h/SOL", "$100 club/SOL", "Crown/SOL", "Births 15m/SOL", "Race/SOL",
+    "Births 1h/USDC", "$100 club/USDC", "Crown/USDC", "Births 15m/USDC", "Race/USDC",
+  ]);
 });
 
 test("a table's currency comes from its mint: wrapped SOL has 9 decimals, anything else is USDC-like with 6", () => {

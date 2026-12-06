@@ -19,7 +19,7 @@ export function alertFor(e: Ev, names: string[], prefix = "TWO FACED"): Alert | 
       return { key: `anomaly:${e.code}:${e.market ?? ""}`, loud: true, text: `${prefix}: ${e.code} ${where(e, names)}\n${e.detail ?? ""}`.trim() };
     case "round_result":
       // one-sided and flat rounds refund everyone by design; only a late keeper with money in the round is trouble
-      if (e.result === "void" && (e.players ?? 0) > 0 && (e.voidReason === "late_lock" || e.voidReason === "late_settle"))
+      if (e.result === "void" && (e.players ?? 0) > 0 && (e.voidReason === "late_lock" || e.voidReason === "late_settle" || e.voidReason === "bad_data"))
         return { key: `void:${e.market}`, loud: true, text: `${prefix}: round voided (${e.voidReason}) with ${e.players} player(s), ${where(e, names)}` };
       return null;
     case "crash":

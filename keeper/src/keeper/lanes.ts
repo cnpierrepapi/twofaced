@@ -1,34 +1,33 @@
-// Table sets and lanes (5 Dec, PLAN 13). Pure: no network, no IDL.
-//   slot_id = set * 12 + market * 4 + index      set 1 = SOL tables (12-23), set 2 = USDC tables (24-35)
-//   lane    = set * 3 + market = floor(slot_id / 4)   each lane opens its own round every 15 minutes
-// Set 0 (0-11) is retired: after the 5 Dec reset the devnet rollup kept stale copies of the old game's escrows at
-// those addresses and refused bets there. The keeper no longer touches set 0 at all (6 Dec).
+// Table sets and lanes (7 Dec, PLAN 14). Pure: no network, no IDL.
+//   slot_id = set * 20 + market * 4 + index      set 0 = SOL tables (0-19), set 1 = USDC tables (20-39)
+//   lane    = set * 5 + market = floor(slot_id / 4)   each lane runs its market's own clock (cg/markets.ts)
+// The CoinGecko tables live at fresh "table" addresses (program seed), so nothing here touches the old devnet tables.
+import { CG_MARKETS } from "../cg/markets.js";
 
 export const SLOTS_PER_MARKET = 4;
-export const MARKET_COUNT = 3;
+export const MARKET_COUNT = CG_MARKETS.length;
 export const SLOTS_PER_SET = SLOTS_PER_MARKET * MARKET_COUNT;
-export const ACTIVE_SETS = [1, 2];
-export const RETIRED_SETS = [0];
+export const ACTIVE_SETS = [0, 1];
+const SET_CURRENCY = ["SOL", "USDC"] as const;
 const slotsOf = (sets: number[]) => sets.flatMap((s) => Array.from({ length: SLOTS_PER_SET }, (_, i) => s * SLOTS_PER_SET + i));
 const lanesOf = (sets: number[]) => sets.flatMap((s) => Array.from({ length: MARKET_COUNT }, (_, m) => s * MARKET_COUNT + m));
 /** The live tables. */
 export const SLOT_IDS = slotsOf(ACTIVE_SETS);
 export const LANES = lanesOf(ACTIVE_SETS);
-/** Retired tables the keeper still reads and finishes: none since 6 Dec. Set 0's last 8 rounds (slots 1,2,4,5,6,8,9,10)
- * are stuck SETTLED for good (close_round needs the stale escrow copies, no player money in them) and slots 0,3,7,11
- * are free and never reopen, so retrying them only filled the report (~6,500 failed tries an hour). */
+/** Retired tables the keeper still reads and finishes: none (the CoinGecko tables start fresh). */
 export const DRAIN_SLOT_IDS: number[] = [];
 export const DRAIN_LANES: number[] = [];
-const MARKET_NAMES = ["SOL", "BTC", "WIF"];
-const SET_CURRENCY = ["USDC", "SOL", "USDC", "SOL"] as const;
+const SHORT_NAMES = ["Births 1h", "$100 club", "Crown", "Births 15m", "Race"];
 
 export const laneOf = (slotId: number) => Math.floor(slotId / SLOTS_PER_MARKET);
 export const marketOfLane = (lane: number) => lane % MARKET_COUNT;
 export const marketOfSlot = (slotId: number) => marketOfLane(laneOf(slotId));
 export const setOf = (slotId: number) => Math.floor(slotId / SLOTS_PER_SET);
 export const setOfLane = (lane: number) => Math.floor(lane / MARKET_COUNT);
-/** "SOL/USDC" = the SOL price market at a USDC table; "BTC/SOL" = the BTC market staked in SOL. */
-export const laneName = (lane: number) => `${MARKET_NAMES[marketOfLane(lane)]}/${SET_CURRENCY[setOfLane(lane)]}`;
+/** The stake currency of a table set (set 0 wrapped SOL, set 1 USDC). */
+export const setCurrency = (set: number) => SET_CURRENCY[set];
+/** "Crown/SOL" = the Crown market at a SOL table. */
+export const laneName = (lane: number) => `${SHORT_NAMES[marketOfLane(lane)]}/${SET_CURRENCY[setOfLane(lane)]}`;
 
 export const NATIVE_MINT = "So11111111111111111111111111111111111111112";
 export type CurrencyCode = "SOL" | "USDC";

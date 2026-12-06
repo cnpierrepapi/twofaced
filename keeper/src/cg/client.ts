@@ -25,6 +25,7 @@ export class CgClient {
   private timeoutMs: number;
   private day = "";
   private count = 0;
+  private okAt: number | null = null;
 
   constructor(private key: string, opts: CgClientOptions = {}) {
     if (!key) throw new Error("no CoinGecko key");
@@ -32,6 +33,11 @@ export class CgClient {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.maxRetries = opts.maxRetries ?? 4;
     this.timeoutMs = opts.timeoutMs ?? 30_000;
+  }
+
+  /** When CoinGecko last answered with a 2xx (ms since epoch), or null. */
+  lastOkAt(): number | null {
+    return this.okAt;
   }
 
   /** Attempts sent today (UTC), retries included. */
@@ -56,7 +62,11 @@ export class CgClient {
         const signal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(this.timeoutMs) : undefined;
         const res = await this.fetchImpl(url, { headers: { "x-cg-pro-api-key": this.key, accept: "application/json" }, signal });
         status = res.status;
-        if (res.ok) return await res.json();
+        if (res.ok) {
+          const body = await res.json();
+          this.okAt = Date.now();
+          return body;
+        }
       } catch {
         status = 0; // network trouble or timeout: retried like a server error
       }

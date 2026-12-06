@@ -16,12 +16,13 @@ test("every anomaly alerts, loud, naming the market", () => {
   assert.ok(alertFor(ev("anomaly", { code: "keeper_low_sol", detail: "low" }), NAMES)!.loud);
 });
 
-test("a void with players alerts only when the keeper was late (one-sided and flat rounds are normal refunds)", () => {
+test("a void with players alerts when the keeper was late or CoinGecko's data was broken (one-sided rounds and race ties are normal refunds)", () => {
   const v = (voidReason: string, players: number) => alertFor(ev("round_result", { market: 1, round: 4, result: "void", voidReason, players }), NAMES);
   assert.ok(v("late_lock", 3)?.loud);
   assert.ok(v("late_settle", 1)?.loud);
+  assert.ok(v("bad_data", 2)?.loud);
   assert.equal(v("one_sided", 5), null);
-  assert.equal(v("flat", 5), null);
+  assert.equal(v("tie", 5), null);
   assert.equal(v("no_bets", 0), null);
   assert.equal(v("late_lock", 0), null); // nobody's money was in it
   assert.equal(alertFor(ev("round_result", { market: 1, round: 4, result: "up", players: 6 }), NAMES), null);

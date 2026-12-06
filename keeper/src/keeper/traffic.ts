@@ -19,7 +19,8 @@ import { SHUTTLE_FEE_LAMPORTS, newShuttleId, recoverIxs, shuttleInIxs, shuttleOu
 import { emit, nowSec } from "./events.js";
 import { ACTIVE_SETS, currencyOf, pickStake, refillRule, setOf, type CurrencyCode } from "./lanes.js";
 import type { Snapshot } from "./onchain.js";
-import type { Timing } from "./decide.js";
+import { clockFor } from "./decide.js";
+import { marketOfSlot } from "./lanes.js";
 
 const JOIN_CHANCE = Number(process.env.TRAFFIC_JOIN || 0.8); // per wallet per round
 const BLUFF_CHANCE = 0.4;
@@ -31,13 +32,13 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 const short = (w: Keypair) => w.publicKey.toBase58().slice(0, 6);
 
-export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => Snapshot | null) {
+export function startTraffic(wallets: Keypair[], latest: () => Snapshot | null) {
   if (NETWORK !== "devnet") throw new Error("test traffic is devnet only");
   if (wallets.length < 2) throw new Error("test traffic needs at least 2 wallets");
   const planned = new Set<string>();
   const pickedTargets = new Map<string, Set<number>>();
   setInterval(() => { if (pickedTargets.size > 5000) pickedTargets.clear(); }, 600_000);
-  emit("traffic_start", { wallets: wallets.length, join: JOIN_CHANCE, mode: timing.name, exitEveryMin: EXIT_EVERY_MS / 60_000 });
+  emit("traffic_start", { wallets: wallets.length, join: JOIN_CHANCE, exitEveryMin: EXIT_EVERY_MS / 60_000 });
 
   const fire = async (what: string, w: Keypair, slotId: number, round: number, build: () => Promise<any[] | null>) => {
     let ixs: any[] | null = null;
@@ -56,7 +57,8 @@ export function startTraffic(wallets: Keypair[], timing: Timing, latest: () => S
 
   const plan = (slotId: number, round: number, lockTs: number, mint: PublicKey) => {
     const now = nowSec();
-    const margin = Math.max(10, Math.min(60, Math.round(timing.betting * 0.15)));
+    // each market has its own betting window (Crown 5 min ... Births 1h 60 min): bets land before its last 15%
+    const margin = Math.max(10, Math.min(60, Math.round(clockFor(marketOfSlot(slotId)).betting * 0.15)));
     const lastBet = lockTs - margin;
     if (lastBet - now < 5) return;
     const code = currencyOf(mint).code;

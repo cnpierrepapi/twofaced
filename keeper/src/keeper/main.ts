@@ -1,26 +1,38 @@
-// TWO FACED keeper + watcher.
-//   - one chain read per second (all 24 tables + 3 feeds), shared by six lane loops (market x table set, lanes.ts)
-//   - one keeper loop per lane (every ~2 s): decide (decide.ts) on a fresh read, send, log every step
+// TWO FACED keeper + watcher (7 Dec: five CoinGecko markets, PLAN 14).
+//   - one chain read per second (all 40 tables), shared by ten lane loops (market x table set, lanes.ts)
+//   - one keeper loop per lane (every ~2 s): decide (decide.ts) on a fresh read, fetch the CoinGecko report the step
+//     needs (reports.ts: one read per market round, shared by its SOL and USDC tables), send, log every step
+//   - CoinGecko: every number is sealed in a snapshot (DATA_DIR/snapshots); every 10 minutes one Solana memo carries
+//     the hash of the list of new snapshots; GET /proof/<market>/<sha256>.json.gz serves them, GET /markets the
+//     live view (births so far, the trending top 3, the race) for the app; both public
 //   - one watcher loop (every 60 s): reads the chain on its own and logs anomalies (watch.ts)
 //   - HTTP: GET /health (live) and GET /report?hours=N (summary of the event log), behind REPORT_TOKEN
 //   - optional test traffic on devnet (TRAFFIC=on)
 //
 //   - Telegram alerts on real trouble (alerts.ts), and a watch on the web app's health
 //
-// Env: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (alerts; off without both), WEB_HEALTH_URL, NETWORK (devnet|mainnet), KEEPER_KEY (JSON byte array; else the local secrets file), DATA_DIR, PORT,
+// Env: CG_API_KEY (CoinGecko; else line 70 of the local env.txt), TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (alerts; off without both), WEB_HEALTH_URL, NETWORK (devnet|mainnet), KEEPER_KEY (JSON byte array; else the local secrets file), DATA_DIR, PORT,
 // REPORT_TOKEN, TRAFFIC=on + TRAFFIC_KEYS (JSON array of byte arrays; else local files). Each table's stake token
 // (wrapped SOL or USDC) is read from the table itself.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { permissionPdaFromAccount } from "@magicblock-labs/ephemeral-rollups-sdk";
 import {
   LANES, MARKETS, NETWORK, PROGRAM_ID, TxError, ata, base, betPda, computeLimit, configPda, currencyOf, er, i64, ix,
   keyFromEnvOr, laneName, loadKey, poolPda, poolPermission, profilePda, readConfig, send, sleep, slotPda, u8, units,
 } from "../chain.js";
 import { DRAIN_LANES, marketOfLane } from "./lanes.js";
-import { Action, Memory, PriceView, classifyError, decideMarket, noteDone, timingFor } from "./decide.js";
+import { Action, LOCK_WINDOW, Memory, SETTLE_WINDOW, classifyError, clockFor, decideMarket, noteDone } from "./decide.js";
+import { CgClient, cgKeyFromEnv } from "../cg/client.js";
+import { BIRTHS_QUERY, PAGE_CONCURRENCY, censusWindow } from "../cg/census.js";
+import { megafilterPages, readBirths, readClub, readCrown, readRace } from "../cg/fetch.js";
+import { HistoryStore } from "../cg/history.js";
+import { lineLabel } from "../cg/line.js";
+import { CG_MARKETS } from "../cg/markets.js";
+import { ProofBatcher, Reports, ZERO_HASH, type Readers, type Report } from "./reports.js";
+import { RollingBirths, proofFile } from "./live.js";
 import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, onEmit, readEvents, rpcKind } from "./events.js";
 import { alertFor, notifierFromEnv, watchSite } from "./alerts.js";
 import { FullSlot, Snapshot, readReveal, readSnapshot, slotView } from "./onchain.js";
@@ -29,21 +41,41 @@ import { startTraffic } from "./traffic.js";
 import { guard, safeUrl } from "./httpsafe.js";
 import { tokenOk } from "./token.js";
 
-const VERSION = "keeper-3";
+const VERSION = "keeper-cg-1";
 const TICK_MS = 2000;
 const SNAPSHOT_MS = 1000;
 const WATCH_MS = 60_000;
 const KEEPER_CU = 400_000; // rollup transactions are free; settle of a full round needs ~185k
 const MAX_ATTEMPTS = 8;
 
-/** ROUND_MODE=fast is a devnet-only test mode (3 min betting, 5 min run); timingFor refuses it on mainnet. */
-const TIMING = timingFor(process.env.ROUND_MODE, NETWORK);
 const SECRETS = `C:/Users/user/secrets/twofaced/${NETWORK}`;
 const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const keeper = keyFromEnvOr("KEEPER_KEY", path.join(SECRETS, "keeper.json"));
 void HERE;
 /** What alerts and the log call a table: "SOL/USDC slot 2" style names come from the lane. */
 const tableOf = (s: { lane: number; mint: PublicKey }) => ({ lane: s.lane, table: laneName(s.lane), currency: currencyOf(s.mint).code });
+
+// ------------------------------------------------------------------ CoinGecko: reads, history, sealed snapshots
+
+const cg = new CgClient(cgKeyFromEnv());
+const SNAP_DIR = path.join(DATA_DIR, "snapshots");
+const history = new HistoryStore(path.join(DATA_DIR, "cg-history.json"));
+const batch = new ProofBatcher(SNAP_DIR);
+const readers: Readers = {
+  births: (s, e) => readBirths(cg, s, e),
+  club: (s, e) => readClub(cg, s, e),
+  crown: () => readCrown(cg),
+  race: () => readRace(cg),
+  birthsPools: async (s, e) => (await censusWindow(megafilterPages(cg, BIRTHS_QUERY), s, e, { concurrency: PAGE_CONCURRENCY, maxPages: 1_500 })).pools,
+};
+const reports = new Reports(readers, history, SNAP_DIR, batch);
+/** A late settle reports nothing: the program voids the round without looking at the numbers. */
+const NOTHING: Report = { a: 0n, b: 0n, subject: PublicKey.default.toBase58(), top: [], hash: ZERO_HASH };
+const keys = (list: string[]) => {
+  const n = Buffer.alloc(4);
+  n.writeUInt32LE(list.length);
+  return Buffer.concat([n, ...list.map((k) => new PublicKey(k).toBuffer())]);
+};
 
 // ------------------------------------------------------------------ alerts
 
@@ -105,16 +137,25 @@ async function syncClock() {
 
 // ------------------------------------------------------------------ executing one step
 
-function buildIx(a: Action, s: FullSlot) {
+/** The instruction for a step, with the CoinGecko report it needs (fetched here; shared per market round). */
+async function buildIx(a: Action, s: FullSlot) {
   const slot = slotPda(s.slotId);
   const pool = poolPda(s.slotId);
   const base_ = { keeper: keeper.publicKey, config: configPda, slot, pool };
-  const feed = MARKETS[s.market].feed;
   switch (a.kind) {
-    case "open": return ix("open_round", Buffer.concat([i64(BigInt(a.lockTs)), i64(BigInt(a.closeTs))]), { ...base_, pool_permission: poolPermission(s.slotId) });
+    case "open": {
+      const o = await reports.open(s.market, a.lockTs);
+      return ix("open_round", Buffer.concat([i64(BigInt(a.lockTs)), i64(BigInt(a.closeTs)), i64(o.line), Buffer.from(o.hash)]), { ...base_, pool_permission: poolPermission(s.slotId) });
+    }
     case "publish": return ix("publish_split", Buffer.alloc(0), base_);
-    case "lock": return ix("lock_round", Buffer.alloc(0), { ...base_, price_feed: feed });
-    case "settle": return ix("settle_round", Buffer.alloc(0), { ...base_, price_feed: feed, pool_permission: poolPermission(s.slotId) });
+    case "lock": {
+      const r = await reports.lock(s.market, s.lockTs);
+      return ix("lock_round", Buffer.concat([i64(r.a), i64(r.b), new PublicKey(r.subject).toBuffer(), Buffer.from(r.hash)]), base_);
+    }
+    case "settle": {
+      const r = a.late ? NOTHING : await reports.settle(s.market, s.lockTs);
+      return ix("settle_round", Buffer.concat([i64(r.a), i64(r.b), keys(r.top), Buffer.from(r.hash)]), { ...base_, pool_permission: poolPermission(s.slotId) });
+    }
     case "pay": {
       const player = s.players[a.index];
       const bet = betPda(s.slotId, player);
@@ -128,10 +169,17 @@ function buildIx(a: Action, s: FullSlot) {
   }
 }
 
+/** Past this point a step can't land in time (decide re-plans: a late settle voids the round). */
+function pastWindow(a: Action, s: FullSlot): boolean {
+  if (a.kind === "lock") return nowSec() > s.lockTs + LOCK_WINDOW;
+  if (a.kind === "settle" && !a.late && s.status === "locked") return nowSec() > s.closeTs + SETTLE_WINDOW;
+  return false;
+}
+
 function lateBy(a: Action, s: FullSlot, at: number): number | undefined {
   if (a.kind === "lock") return at - s.lockTs;
   if (a.kind === "settle") return s.status === "open" ? at - s.lockTs : at - s.closeTs;
-  if (a.kind === "open") return at - (a.lockTs - TIMING.betting);
+  if (a.kind === "open") return at - (a.lockTs - clockFor(s.market).betting);
   return undefined;
 }
 
@@ -143,9 +191,21 @@ async function execute(a: Action, s: FullSlot) {
   let error: string | undefined;
   while (attempts < MAX_ATTEMPTS) {
     attempts++;
+    let instruction: TransactionInstruction;
+    try {
+      instruction = await buildIx(a, s);
+    } catch (e: any) {
+      // CoinGecko didn't answer (its client already retried), or no history for a line yet: try again shortly
+      error = `${e?.message ?? e}`.slice(0, 200);
+      emitOnce(`cgerr:${s.slotId}:${s.roundNumber}:${a.kind}:${error.slice(0, 40)}`, "cg_error", { action: a.kind, market: s.market, ...tableOf(s), slotId: s.slotId, round: s.roundNumber, message: error });
+      if (a.kind === "open") return; // no line yet (history backfilling) or CoinGecko down: the next tick tries again
+      if (pastWindow(a, s)) { outcome = "gave_up"; break; }
+      await sleep(3000);
+      continue;
+    }
     try {
       const c = await keeperConn();
-      sig = await send(c, [computeLimit(KEEPER_CU), buildIx(a, s)], [keeper], label, {
+      sig = await send(c, [computeLimit(KEEPER_CU), instruction], [keeper], label, {
         quiet: true,
         onRetry: (m) => emit("rpc_error", { where: "send", kind: rpcKind(m), action: a.kind, message: m.slice(0, 160) }),
       });
@@ -160,8 +220,7 @@ async function execute(a: Action, s: FullSlot) {
       if (rpcKind(message) === "auth") await keeperConn(true).catch(() => {});
       if (c === "already_done" || c === "fail") { outcome = c; break; }
       // retry, but never past the point where the step stops making sense (decide re-plans next tick)
-      if (a.kind === "lock" && nowSec() > s.lockTs + 60) { outcome = "gave_up"; break; }
-      if (a.kind === "settle" && s.status === "locked" && nowSec() > s.closeTs + 60) { outcome = "gave_up"; break; }
+      if (pastWindow(a, s)) { outcome = "gave_up"; break; }
       await sleep(1500);
     }
   }
@@ -197,7 +256,7 @@ async function payBatch(s: FullSlot, indices: number[]) {
   if (indices.length === 1) return execute({ kind: "pay", slotId: s.slotId, index: indices[0] }, s);
   try {
     const c = await keeperConn();
-    const ixs = indices.map((index) => buildIx({ kind: "pay", slotId: s.slotId, index }, s));
+    const ixs = await Promise.all(indices.map((index) => buildIx({ kind: "pay", slotId: s.slotId, index }, s)));
     const sig = await send(c, [computeLimit(1_400_000), ...ixs], [keeper], `pay x${indices.length} slot ${s.slotId}`, {
       quiet: true,
       onRetry: (m) => emit("rpc_error", { where: "send", kind: rpcKind(m), action: "pay", message: m.slice(0, 160) }),
@@ -232,7 +291,12 @@ async function recordReveal(s: FullSlot) {
           result: r.reveal.result === 1 ? "up" : r.reveal.result === 2 ? "down" : "void", voidReason: reason ?? undefined,
           players: r.slot.playerCount, bluffs, challenges,
           pot: usd(r.reveal.realUp + r.reveal.realDown), fee: usd(r.reveal.fee), dust: usd(r.reveal.dust),
-          lockPrice: r.reveal.lockPrice, closePrice: r.reveal.closePrice,
+          // what CoinGecko said, as recorded on the round (+ the snapshot fingerprints behind it)
+          line: Number(r.slot.raw.line), lineLabel: lineLabel(Number(r.slot.raw.line)),
+          lockA: String(r.slot.raw.lock_a), lockB: String(r.slot.raw.lock_b), closeA: String(r.slot.raw.close_a), closeB: String(r.slot.raw.close_b),
+          subject: (r.slot.raw.subject as PublicKey).toBase58(),
+          closeTop: (r.slot.raw.close_top as PublicKey[]).slice(0, r.slot.raw.close_top_count).map((k) => k.toBase58()),
+          hashes: { open: Buffer.from(r.slot.raw.open_hash).toString("hex"), lock: Buffer.from(r.slot.raw.lock_hash).toString("hex"), close: Buffer.from(r.slot.raw.close_hash).toString("hex") },
           moneyOk: moneyOk(r.reveal),
           detail: seatDetail(r.slot.raw, r.pool, r.slot.playerCount, cur.decimals),
         });
@@ -275,7 +339,7 @@ async function laneLoop(lane: number, drainOnly = false) {
     // decide only on a read taken after this lane's last step landed (no double sends on an old view)
     if (snap && latestAt > (actedAt[lane] ?? 0)) try {
       const now = nowSec();
-      const actions = decideMarket(lane, snap.slots, now, snap.prices[market], mem, TIMING)
+      const actions = decideMarket(lane, snap.slots, now, mem)
         // retired lanes only finish what's left: never open a round there
         .filter((a) => !drainOnly || (a.kind !== "open" && a.kind !== "no_free_slot"))
         .sort((x, y) => PRIORITY[x.kind] - PRIORITY[y.kind]);
@@ -294,7 +358,7 @@ async function laneLoop(lane: number, drainOnly = false) {
         }
         if (a.kind === "wait") {
           const s = snap.slots.find((x) => x.slotId === a.slotId)!;
-          emitOnce(`wait:${a.slotId}:${s.roundNumber}:${a.reason}`, "wait", { market, ...tableOf(s), slotId: a.slotId, round: s.roundNumber, reason: a.reason, priceAge: snap.prices[market] ? now - snap.prices[market]!.publishTs : null });
+          emitOnce(`wait:${a.slotId}:${s.roundNumber}:${a.reason}`, "wait", { market, ...tableOf(s), slotId: a.slotId, round: s.roundNumber, reason: a.reason });
           continue;
         }
         if (a.kind === "no_free_slot") {
@@ -328,15 +392,15 @@ async function watchLoop() {
         keeperLamports = await base.getBalance(keeper.publicKey, "confirmed").catch(() => keeperLamports);
         lastBalanceCheck = now;
       }
-      const feedAge: Record<number, number | null> = {};
-      for (const m of MARKETS) feedAge[m.id] = snap.prices[m.id] ? now - snap.prices[m.id]!.publishTs : null;
-      const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), feedAge, keeperLamports, timing: TIMING, activeLanes: LANES });
+      const okAt = cg.lastOkAt();
+      const cgHealth = { lastOkAgo: okAt === null ? (now - startedAt > 600 ? null : 0) : Math.round((Date.now() - okAt) / 1000), callsToday: cg.callsToday() };
+      const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), cg: cgHealth, keeperLamports, activeLanes: LANES });
       for (const l of LANES) {
         if (now - (lastTick[l] ?? startedAt) > 30) anomalies.push({ code: "keeper_loop_stalled", market: marketOfLane(l), lane: l, detail: `no keeper tick for ${now - (lastTick[l] ?? startedAt)}s` });
       }
       const bucket = Math.floor(now / 300);
       for (const an of anomalies) {
-        const key = `${an.code}:${an.slotId ?? (an.lane !== undefined ? "l" + an.lane : "m" + an.market)}:${an.round ?? ""}:${an.code === "stale_feed" || an.code === "no_round" || an.code === "keeper_loop_stalled" ? bucket : ""}`;
+        const key = `${an.code}:${an.slotId ?? (an.lane !== undefined ? "l" + an.lane : "m" + an.market)}:${an.round ?? ""}:${an.code === "cg_down" || an.code === "cg_budget" || an.code === "no_round" || an.code === "keeper_loop_stalled" ? bucket : ""}`;
         emitOnce(key, "anomaly", { ...an, ...(an.lane !== undefined ? { table: laneName(an.lane) } : {}) });
       }
       if (Math.abs(clockOffsetSeconds()) > 30) anomalies.push({ code: "clock_off", detail: `this machine's clock is ${clockOffsetSeconds().toFixed(1)}s off the chain's` });
@@ -347,8 +411,8 @@ async function watchLoop() {
           lanes: LANES.map((l) => ({
             lane: laneName(l),
             slots: snap.slots.filter((s) => s.lane === l).map((s) => `${s.status}${s.status !== "free" ? `#${s.roundNumber}/${s.playerCount}p` : ""}`),
-            feedAge: feedAge[marketOfLane(l)],
           })),
+          cg: cgHealth,
           keeperLamports,
         });
       }
@@ -358,6 +422,94 @@ async function watchLoop() {
     }
     await sleep(WATCH_MS);
   }
+}
+
+// ------------------------------------------------------------------ CoinGecko loops: live view, proof memo, backfill
+
+/** The live view for the app: new pools so far (and the pace), the trending top 3, the two categories. Every 2
+ * minutes (CoinGecko budget: ~13K calls/day all in). Display only: rounds settle on their own sealed reads. */
+const LIVE_EVERY_MS = 120_000;
+const RACE_LIVE_EVERY_S = 300;
+const rolling = new RollingBirths(megafilterPages(cg, BIRTHS_QUERY));
+const live: { birthsAt: number | null; crown: any; race: any } = { birthsAt: null, crown: null, race: null };
+
+async function liveLoop() {
+  let raceAt = 0;
+  for (;;) {
+    const now = nowSec();
+    try { await rolling.poll(now); live.birthsAt = now; } catch (e: any) { emitOnce(`live:births:${Math.floor(now / 600)}`, "cg_error", { where: "live births", message: `${e?.message ?? e}`.slice(0, 160) }); }
+    try {
+      const c = await readCrown(cg);
+      live.crown = { at: now, top: c.top.map((id, i) => ({ id, address: c.addresses[i], name: c.names[i] })) };
+    } catch (e: any) { emitOnce(`live:crown:${Math.floor(now / 600)}`, "cg_error", { where: "live crown", message: `${e?.message ?? e}`.slice(0, 160) }); }
+    if (now - raceAt >= RACE_LIVE_EVERY_S) {
+      try { const r = await readRace(cg); live.race = { at: now, a: r.a, b: r.b }; raceAt = now; }
+      catch (e: any) { emitOnce(`live:race:${Math.floor(now / 600)}`, "cg_error", { where: "live race", message: `${e?.message ?? e}`.slice(0, 160) }); }
+    }
+    await sleep(LIVE_EVERY_MS);
+  }
+}
+
+function liveView() {
+  const now = nowSec();
+  const seen = new Set<string>();
+  const rounds = (latest?.slots ?? [])
+    .filter((s) => (s.market === 0 || s.market === 3) && s.status === "locked")
+    .flatMap((s) => {
+      const key = `${s.market}:${s.lockTs}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const end = s.lockTs + CG_MARKETS[s.market].run;
+      return [{ market: s.market, lockTs: s.lockTs, end, soFar: rolling.count(s.lockTs, Math.min(now, end)) }];
+    });
+  return {
+    at: now, network: NETWORK,
+    births: { at: live.birthsAt, last15m: rolling.count(now - 900, now), last1h: rolling.count(now - 3600, now), rounds },
+    crown: live.crown, race: live.race,
+    proof: { snapshots: "/proof/<market>/<sha256>.json.gz (sha256 of the gunzipped bytes)", memo: "a Solana memo every 10 min: twofaced proof <sha256 of the batch file /proof/batch/...>" },
+  };
+}
+
+/** Every 10 minutes: seal the list of new snapshot hashes and put that list's hash in one Solana memo. */
+const MEMO_EVERY_MS = Number(process.env.PROOF_MEMO_MIN || 10) * 60_000;
+const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+async function memoLoop() {
+  for (;;) {
+    await sleep(MEMO_EVERY_MS);
+    const f = batch.flush(nowSec());
+    if (!f) continue;
+    try {
+      const memo = new TransactionInstruction({ programId: MEMO_PROGRAM, keys: [{ pubkey: keeper.publicKey, isSigner: true, isWritable: false }], data: Buffer.from(f.memo, "utf8") });
+      const sig = await send(base, [memo], [keeper], "proof memo", { quiet: true });
+      emit("proof_memo", { sha256: f.sha256, entries: f.entries.length, sig });
+    } catch (e: any) {
+      batch.requeue(f);
+      emit("proof_memo_failed", { entries: f.entries.length, message: `${e?.message ?? e}`.slice(0, 160) });
+    }
+  }
+}
+
+/** First start: fill each OVER/UNDER market's history so it has a line (retried until it works). */
+async function backfillLoop() {
+  for (let i = 0; ; i++) {
+    try {
+      await reports.backfill(nowSec());
+      emit("cg_backfill", { history: Object.fromEntries(CG_MARKETS.filter((m) => m.kind === "over_under").map((m) => [m.key, history.values(m.key).length])), calls: cg.callsToday() });
+      return;
+    } catch (e: any) {
+      emit("cg_error", { where: "backfill", message: `${e?.message ?? e}`.slice(0, 160) });
+      await sleep(Math.min(300_000, 30_000 * (i + 1)));
+    }
+  }
+}
+
+/** Public routes: 120 requests a minute per visitor. */
+const publicHits = new Map<string, { at: number; n: number }>();
+function publicRate(ip: string): boolean {
+  const now = Date.now();
+  const h = publicHits.get(ip);
+  if (!h || now - h.at > 60_000) { publicHits.set(ip, { at: now, n: 1 }); if (publicHits.size > 5_000) publicHits.clear(); return true; }
+  return ++h.n <= 120;
 }
 
 // ------------------------------------------------------------------ HTTP: /health and /report
@@ -373,18 +525,37 @@ function serve() {
       res.end(JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
     };
     if (url.pathname === "/") return send_(200, { ok: true });
+    // public, read-only: the sealed CoinGecko snapshots and the live view (anyone can check a round)
+    if (url.pathname.startsWith("/proof/") || url.pathname === "/markets") {
+      if (!publicRate(String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "?").split(",")[0].trim())) {
+        res.writeHead(429, { "content-type": "application/json", "retry-after": "60" });
+        res.end('{"error":"too many requests"}');
+        return;
+      }
+      const cors = { "access-control-allow-origin": "*" };
+      if (url.pathname === "/markets") {
+        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", ...cors });
+        res.end(JSON.stringify(liveView()));
+        return;
+      }
+      const file = proofFile(SNAP_DIR, url.pathname);
+      if (!file) { res.writeHead(404, { "content-type": "application/json", ...cors }); res.end('{"error":"no such snapshot"}'); return; }
+      // the file is gzipped JSON; its sha256 (after gunzip) is the name, and it is on the round and in a memo
+      res.writeHead(200, { "content-type": "application/gzip", "content-disposition": `attachment; filename="${path.basename(file)}"`, "cache-control": "public, max-age=31536000, immutable", ...cors });
+      res.end(fs.readFileSync(file));
+      return;
+    }
     if (token && !tokenOk(token, req.headers["x-report-token"]) && !tokenOk(token, url.searchParams.get("token"))) return send_(401, { error: "token" });
     const now = nowSec();
     if (url.pathname === "/health") {
       return send_(200, {
-        now: new Date(now * 1000).toISOString(), clockOffsetSeconds: clockOffsetSeconds(), version: VERSION, network: NETWORK, roundMode: TIMING.name, program: PROGRAM_ID.toBase58(), uptimeSeconds: now - startedAt,
+        now: new Date(now * 1000).toISOString(), clockOffsetSeconds: clockOffsetSeconds(), version: VERSION, network: NETWORK, program: PROGRAM_ID.toBase58(), uptimeSeconds: now - startedAt,
+        coingecko: { callsToday: cg.callsToday(), lastOkSecondsAgo: cg.lastOkAt() === null ? null : Math.round((Date.now() - cg.lastOkAt()!) / 1000), history: Object.fromEntries(CG_MARKETS.filter((m) => m.kind === "over_under").map((m) => [m.key, history.values(m.key).slice(-6)])), proofQueue: batch.pending().length },
         snapshotAgeMs: latestAt ? Date.now() - latestAt : null,
         lanes: LANES.map((l) => {
-          const m = marketOfLane(l);
           return {
             lane: laneName(l),
             secondsSinceTick: lastTick[l] ? now - lastTick[l] : null,
-            price: latest?.prices[m] ? { raw: latest.prices[m]!.price.toString(), ageSeconds: now - latest.prices[m]!.publishTs } : null,
             slots: latest?.slots.filter((s) => s.lane === l).map((s) => ({ slot: s.slotId, status: s.status, round: s.roundNumber, players: s.playerCount, lock: s.lockTs, close: s.closeTs, currency: currencyOf(s.mint).code })),
             lastAction: lastAction[l] ?? null,
           };
@@ -424,7 +595,7 @@ function trafficWallets(): Keypair[] {
 async function main() {
   const prev = lastEvent();
   emit("start", {
-    version: VERSION, network: NETWORK, roundMode: TIMING.name, program: PROGRAM_ID.toBase58(), keeper: keeper.publicKey.toBase58(), dataDir: DATA_DIR,
+    version: VERSION, network: NETWORK, markets: CG_MARKETS.map((m) => m.key), program: PROGRAM_ID.toBase58(), keeper: keeper.publicKey.toBase58(), dataDir: DATA_DIR,
     previousEvent: prev?.type ?? null, gapSeconds: prev ? nowSec() - prev.ts : 0,
   });
   process.on("SIGTERM", () => { emit("stop", { signal: "SIGTERM" }); process.exit(0); });
@@ -457,7 +628,10 @@ async function main() {
   for (const l of LANES) void laneLoop(l);
   for (const l of DRAIN_LANES) void laneLoop(l, true);
   void watchLoop();
-  if (process.env.TRAFFIC === "on") startTraffic(trafficWallets(), TIMING, () => latest);
+  void backfillLoop();
+  void liveLoop();
+  void memoLoop();
+  if (process.env.TRAFFIC === "on") startTraffic(trafficWallets(), () => latest);
 }
 
 void main();
