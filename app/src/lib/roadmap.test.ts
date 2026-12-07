@@ -5,7 +5,20 @@ import { ROADMAP, landingPage } from './roadmap.ts'
 
 test('every item he put on the roadmap is listed', () => {
   const titles = ROADMAP.map((i) => i.title.toLowerCase()).join(' | ')
-  for (const want of ['usdc tables', 'upgrade', 'perps', 'launchpad']) assert.match(titles, new RegExp(want), want)
+  for (const want of ['usdc tables', 'upgrade', 'perps', 'opinion markets']) assert.match(titles, new RegExp(want), want)
+  // his call 7 Dec evening: the launchpad came off the roadmap, opinion markets took its place
+  assert.doesNotMatch(titles, /launchpad/)
+})
+
+test('the upgrade-authority move is dated Q1 2027 and tied to the post-quantum era (his words)', () => {
+  const up = ROADMAP.find((i) => /upgrade/i.test(i.title))!
+  assert.match(up.body, /Q1 2027/)
+  assert.match(up.body, /post-quantum/i)
+})
+
+test('opinion markets says why following a KOL stops paying here', () => {
+  const om = ROADMAP.find((i) => /opinion markets/i.test(i.title))!
+  for (const want of [/KOL/, /hidden/i, /HONEST/]) assert.match(om.body, want)
 })
 
 test('each item says what it is and when; plain copy, no em dashes', () => {

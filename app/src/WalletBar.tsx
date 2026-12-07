@@ -4,11 +4,13 @@
 // plain transfers into the play key, so Phantom never sees a transaction it can't test-run.
 import { useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
+import { WalletReadyState } from '@solana/wallet-adapter-base'
 import { useWalletModal } from '@solana/wallet-adapter-react-ui'
 import { amount, type Currency } from './lib/currency'
 import { Link } from './Link'
 import { aliasFor } from './lib/names'
 import { toUnits } from './lib/tx'
+import { isMobileBrowser, walletBrowseLinks } from './lib/mobilewallet'
 import type { Player } from './lib/usePlayer'
 
 export function Status({ p }: { p: Player }) {
@@ -105,11 +107,33 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
   )
 }
 
+/** On a phone with no wallet the browser can see: reopen this page inside the wallet app, where it connects. */
+function OpenInWallet({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="open-in" role="dialog" aria-modal="true" aria-label="Open in your wallet app" onClick={(e) => e.stopPropagation()}>
+        <p>Your phone's browser can't see your wallet. Open TWO FACED in your wallet app and connect there.</p>
+        {walletBrowseLinks(window.location.href).map((w) => <a key={w.name} className="mp-go open-in-go" href={w.href}>Open in {w.name}</a>)}
+        <button className="mp-off" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  )
+}
+
 export function WalletBar({ p, cur, network }: { p: Player; cur: Currency; network: string }) {
-  const { connected, connecting } = useWallet()
+  const { connected, connecting, wallets } = useWallet()
   const { setVisible } = useWalletModal()
   const [open, setOpen] = useState(false)
-  if (!connected) return <button className="wallet" onClick={() => setVisible(true)}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
+  const [openIn, setOpenIn] = useState(false)
+  // a wallet the page can reach (extension, wallet browser, or Android's Mobile Wallet Adapter) gets the normal list
+  const reachable = wallets.some((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable)
+  const connect = () => (!reachable && isMobileBrowser(navigator.userAgent, navigator.maxTouchPoints) ? setOpenIn(true) : setVisible(true))
+  if (!connected) return (
+    <>
+      <button className="wallet" onClick={connect}>{connecting ? 'Connecting…' : 'Connect wallet'}</button>
+      {openIn && <OpenInWallet onClose={() => setOpenIn(false)} />}
+    </>
+  )
   if (!p.signedIn) {
     return (
       <div className="signin">

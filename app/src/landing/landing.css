@@ -60,6 +60,19 @@ a.lp-link { text-decoration: none; display: inline-flex; align-items: center; }
 .rm-when { display: inline-block; font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; padding: 3px 8px; border-radius: 3px; background: #17161c; color: var(--up); }
 .rm-item.later .rm-when { background: #efe4c8; color: #17161c; }
 
+/* /litepaper: a reading page, one column of ~65 characters */
+.lpp h1 { font-size: clamp(44px, 7vw, 80px); }
+.lpp-lede p { font-size: 19px; line-height: 1.5; margin: 0 0 12px; max-width: 640px; color: #17161c; }
+.lpp-lede { margin-bottom: 28px; }
+.lpp-sec { background: #fbf6ea; border: 2px solid #17161c; border-radius: 8px; box-shadow: 4px 4px 0 #17161c; padding: 18px 24px 8px; margin-bottom: 18px; }
+.lpp-sec h2 { font-family: 'Anton', sans-serif; font-weight: 400; text-transform: uppercase; font-size: 28px; line-height: 1; margin: 4px 0 12px; }
+.lpp-sec p, .lpp-sec li { font-size: 16px; line-height: 1.6; color: #2c2932; max-width: 640px; }
+.lpp-sec p { margin: 0 0 12px; }
+.lpp-sec ul { margin: 0 0 14px; padding-left: 20px; }
+.lpp-sec li { margin-bottom: 6px; }
+.lpp-link { font-weight: 700; color: #17161c; }
+.lpp-end { margin: 26px 0 0; }
+
 @media (max-width: 760px) {
   .lp-top { padding: 10px 10px; }
   .lp-mark { font-size: 22px; padding: 6px 9px 7px; }
@@ -78,6 +91,9 @@ a.lp-link { text-decoration: none; display: inline-flex; align-items: center; }
   .rm-main { padding: 18px 14px 48px; }
   .rm-item.later { margin-left: 12px; }
   .rm-item h2 { font-size: 26px; }
+  .lpp-sec { padding: 14px 16px 6px; }
+  .lpp-sec h2 { font-size: 24px; }
+  .lpp-lede p { font-size: 17px; }
   .lp-note, .lp-drag { display: none; }
   .lp-launch.big { min-height: 50px; width: 100%; justify-content: center; }
   .lp-live { padding: 8px 12px; gap: 12px; font-size: 11.5px; }

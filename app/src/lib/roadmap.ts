@@ -12,7 +12,7 @@ export const ROADMAP: RoadmapItem[] = [
   {
     title: 'Upgrades off the deploy key',
     when: 'next',
-    body: 'Right now the key that deployed the program can also upgrade it. That power moves to its own authority, away from the build machine.',
+    body: 'Right now the key that deployed the program can also upgrade it. In Q1 2027 that power moves off the build machine to its own authority, set up for the post-quantum era.',
   },
   {
     title: 'Perps',
@@ -20,11 +20,12 @@ export const ROADMAP: RoadmapItem[] = [
     body: "Rounds stop ending and roll into one running position. The number everyone watches is your rolling profit, and the market's bluff index: how far the table's calls drift from where the money really sits.",
   },
   {
-    title: 'Launchpad',
+    title: 'Opinion markets',
     when: 'later',
-    body: 'Token launches where every trade you see is a claim. Some are bluffs. The sizes stay hidden.',
+    body: "Markets where the crowd's money decides the answer. Most of the time people just copy a KOL, because everyone can watch the KOL's side fill up. Here you can't. The real money stays hidden, anyone can fake a crowd by calling one side and betting the other, and a KOL who really moves the room gets called HONEST by everyone, who then take a cut of every win. Following stops paying. Reading starts to.",
   },
 ]
 
 /** Which landing page a path shows. */
-export const landingPage = (pathname: string): 'roadmap' | 'town' => (/^\/roadmap\/?$/.test(pathname) ? 'roadmap' : 'town')
+export const landingPage = (pathname: string): 'roadmap' | 'litepaper' | 'town' =>
+  /^\/roadmap\/?$/.test(pathname) ? 'roadmap' : /^\/litepaper\/?$/.test(pathname) ? 'litepaper' : 'town'

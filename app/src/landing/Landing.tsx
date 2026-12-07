@@ -106,7 +106,7 @@ export function Landing() {
         <nav>
           <button className="lp-link" onClick={() => setGuide(true)}>How to play</button>
           <a className="lp-link" href="/roadmap">Roadmap</a>
-          <button className="lp-link" disabled title="The litepaper is being written">Litepaper</button>
+          <a className="lp-link" href="/litepaper">Litepaper</a>
           <a className="lp-launch" href={appUrl()}>Launch app</a>
         </nav>
       </header>
@@ -121,6 +121,7 @@ export function Landing() {
         </div>
         <div className="lp-sub">
           <button className="lp-more" aria-expanded={more} aria-controls="lp-desc" onClick={() => setMore(!more)}>{more ? 'Less' : 'What is this?'}</button>
+          <a className="lp-sublink" href="/litepaper">Litepaper</a>
           <a className="lp-sublink" href="/roadmap">Roadmap</a>
         </div>
       </section>
