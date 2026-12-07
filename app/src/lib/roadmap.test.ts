@@ -5,7 +5,7 @@ import { ROADMAP, landingPage } from './roadmap.ts'
 
 test('every item he put on the roadmap is listed', () => {
   const titles = ROADMAP.map((i) => i.title.toLowerCase()).join(' | ')
-  for (const want of ['usdc tables', 'upgrade', 'perps', 'opinion markets']) assert.match(titles, new RegExp(want), want)
+  for (const want of ['usdc tables', 'upgrade', 'perps', 'opinion markets', 'whole profit']) assert.match(titles, new RegExp(want), want)
   // his call 7 Dec evening: the launchpad came off the roadmap, opinion markets took its place
   assert.doesNotMatch(titles, /launchpad/)
 })
@@ -35,4 +35,12 @@ test('/roadmap opens the roadmap page; everything else is the town', () => {
   assert.equal(landingPage('/roadmap/'), 'roadmap')
   assert.equal(landingPage('/'), 'town')
   assert.equal(landingPage('/anything'), 'town')
+})
+
+test('the call-out cap removal is listed as next and says both directions (his call 7 Dec)', () => {
+  const cap = ROADMAP.find((i) => /whole profit/i.test(i.title))!
+  assert.equal(cap.when, 'next')
+  assert.match(cap.body, /bet size/)
+  assert.match(cap.body, /lost/)
+  assert.match(cap.body, /misread/)
 })

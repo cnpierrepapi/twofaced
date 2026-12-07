@@ -5,6 +5,7 @@ import { sideWord } from '../lib/markets'
 import { aliasFor } from '../lib/names'
 import { recordOf } from '../lib/record'
 import { Guide } from '../Help'
+import { heroTag, netTag } from '../lib/beta'
 import { createCity, SEATS, type City } from './city'
 import { KIND_NAME, kindFor } from './characters'
 
@@ -112,7 +113,7 @@ export function Landing() {
       </header>
 
       <section className="lp-hero">
-        <span className="lp-tag">The first bluffing prediction market</span>
+        <span className="lp-tag">{heroTag(state?.network)}</span>
         <h1>Say one thing.<br /><em>Bet another.</em></h1>
         <p id="lp-desc" className={`lp-desc ${more ? 'open' : ''}`}>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take a cut of the liars' winnings.</p>
         <div className="lp-cta">
@@ -132,7 +133,7 @@ export function Landing() {
         <span><b>{atTables}</b> at the tables</span>
         <span><b>{openBets}</b> bets open</span>
         {(ticker ?? lastLine) && <span className={`lp-tick ${ticker ? 'fresh' : ''}`}>{ticker ?? `last reveal: ${lastLine}`}</span>}
-        <span className="lp-net">{state?.network === 'mainnet' ? 'mainnet beta' : 'devnet'}</span>
+        <span className={`lp-net ${state?.network === 'mainnet' ? 'beta' : ''}`}>{netTag(state?.network)}</span>
       </footer>
 
       {tip && rec && (
@@ -142,7 +143,7 @@ export function Landing() {
           <span className="rec">{rec.honest}{rec.reads ? ` · ${rec.reads}` : ''}</span>
         </div>
       )}
-      {guide && <Guide onClose={() => setGuide(false)} arenaHref={appUrl()} />}
+      {guide && <Guide network={state?.network} onClose={() => setGuide(false)} arenaHref={appUrl()} />}
     </div>
   )
 }

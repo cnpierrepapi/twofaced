@@ -1,23 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { markGuideSeen, shouldShowGuide } from './lib/guide'
 import { navigate } from './Link'
+import { stakeLine } from './lib/beta'
 
 const store = () => (typeof window === 'undefined' ? undefined : window.localStorage)
 
 /** The "How to play" button in the pinned top bar on every page, and the how-to-play guide it opens (also opens by itself on a first visit). */
-export function Help() {
+export function Help({ network }: { network?: string } = {}) {
   const [open, setOpen] = useState(() => shouldShowGuide(store()))
   const button = useRef<HTMLButtonElement>(null)
   return (
     <>
       <button ref={button} className="help-btn" aria-label="Help" aria-haspopup="dialog" onClick={() => setOpen(true)}><span className="q" aria-hidden>?</span><span className="help-word">How to play</span></button>
-      {open && <Guide onClose={() => { setOpen(false); button.current?.focus() }} />}
+      {open && <Guide network={network} onClose={() => { setOpen(false); button.current?.focus() }} />}
     </>
   )
 }
 
 /** The how-to-play dialog on its own (the landing page opens it from its own button, with `arenaHref` = the app). */
-export function Guide({ onClose, arenaHref }: { onClose: () => void; arenaHref?: string }) {
+export function Guide({ onClose, arenaHref, network }: { onClose: () => void; arenaHref?: string; network?: string }) {
   const closeBtn = useRef<HTMLButtonElement>(null)
   const open = true
   const close = () => {
@@ -45,7 +46,7 @@ export function Guide({ onClose, arenaHref }: { onClose: () => void; arenaHref?:
             <ol className="steps">
               <li><b>Pick where your money really goes.</b> OVER or UNDER, HOLDS or FALLS, memes or AI. Nobody sees it until the reveal.</li>
               <li><b>Pick what you tell the table.</b> Same side if you're playing it straight. The other side if you're bluffing. Everyone sees this one.</li>
-              <li><b>Pick how much.</b> Any amount, no cap. SOL tables pay in SOL, USDC tables in USDC.</li>
+              <li><b>Pick how much.</b> {stakeLine(network)}</li>
               <li><b>Read the table.</b> Once your bet is in you get 3 call-outs. Hit LIAR or HONEST on anyone's call.</li>
               <li><b>The reveal.</b> Betting closes, the count runs, CoinGecko's numbers come in. Then every real bet comes out. Winners split the pot.</li>
             </ol>

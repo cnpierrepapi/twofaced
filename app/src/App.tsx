@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react'
 import { WalletModalProvider } from '@solana/wallet-adapter-react-ui'
 import '@solana/wallet-adapter-react-ui/styles.css'
+import { netTag } from './lib/beta'
 import { BROWSER_RPC, MARKETS, type LiveState, type Network } from './lib/game'
 import { MARKET_ORDER } from './lib/markets'
 import { useLive } from './lib/useLive'
@@ -54,7 +55,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
         <Link to={{ page: 'tables' }} className={`pagelink ${onTables ? 'on' : ''}`}>Tables</Link>
         <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' && !mine ? 'on' : ''}`}>Stats</Link>
         {player.address && <Link to={{ page: 'player', wallet: player.address }} className={`pagelink ${mine ? 'on' : ''}`}>My profile</Link>}
-        <Help />
+        <Help network={network} />
       </nav>
       <header className={`top ${onTables ? '' : 'compact'}`}>
         <Link to={{ page: 'tables' }} className="wordmark-link" title="Back to the tables">
@@ -69,7 +70,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
         </div>
         <div className="side">
           <div className="side-row">
-            <span className={`net ${connected ? 'on' : ''}`}>{state?.network === 'mainnet' ? 'MAINNET BETA' : 'DEVNET'} · {connected ? 'live' : 'connecting'}</span>
+            <span className={`net ${connected ? 'on' : ''}`}>{netTag(state?.network)} · {connected ? 'live' : 'connecting'}</span>
             <WalletBar p={player} cur={cur} network={network} />
           </div>
           <div className="stats mono">

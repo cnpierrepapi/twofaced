@@ -10,6 +10,11 @@ export const ROADMAP: RoadmapItem[] = [
     body: 'Mainnet opens on the 20 SOL tables. The USDC set is the same five markets, four tables each, and it already runs on devnet. It comes to mainnet next.',
   },
   {
+    title: 'Call-outs take the whole profit',
+    when: 'next',
+    body: "Right now a call-out can't take more than you won yourself that round. That limit is going. Everyone who reads a player right splits that player's whole profit by bet size, even if their own bet lost. Same the other way: misread people and they split your whole profit.",
+  },
+  {
     title: 'Upgrades off the deploy key',
     when: 'next',
     body: 'Right now the key that deployed the program can also upgrade it. In Q1 2027 that power moves off the build machine to its own authority, set up for the post-quantum era.',
