@@ -46,8 +46,9 @@ test('first add of SOL: the wallet sends the stake + one-time set-up + the reser
 
 test('first-add set-up follows the network: mainnet rent is about twice devnet\'s (650,240 vs 329,600 for an empty account, 7 Dec)', () => {
   assert.equal(firstSetupFor('devnet'), FIRST_SETUP_LAMPORTS)
-  // devnet measured 8,297,130; if all of it were rent, mainnet would be 8,297,130 * 650,240 / 329,600 = 16,368,632
-  assert.ok(firstSetupFor('mainnet') >= (8_297_130n * 650_240n) / 329_600n + 1n, 'mainnet covers the all-rent upper bound')
+  // measured on mainnet 7 Dec (crowd member 1's set-up: record, rollup hand-over, game account): 10,080,680
+  assert.ok(firstSetupFor('mainnet') >= 10_080_680n * 11n / 10n, 'mainnet covers the measured set-up with 10% to spare')
+  assert.ok(firstSetupFor('mainnet') <= 12_000_000n, 'and no more than that: what the wallet sends up front stays close to the real cost')
   const p = Keypair.generate().publicKey
   const plan = fundPlan({ wallet, playKey: p, currency: 'SOL', mint: NATIVE_MINT, units: 1_000_000n, first: true, playKeyLamports: 0n, network: 'mainnet' })
   assert.equal(plan.lamports, 1_000_000n + firstSetupFor('mainnet') + RESERVE_LAMPORTS)

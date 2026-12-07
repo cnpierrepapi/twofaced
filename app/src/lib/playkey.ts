@@ -22,9 +22,9 @@ export const TX_FEE_LAMPORTS = 5_000n
 /** First add: seat record, game account, wrapped-SOL account, rollup hand-over, fees. Measured 8,297,130 lamports on
  * devnet (7 Dec e2e). What isn't used stays in the play key and goes home with "send it all". */
 export const FIRST_SETUP_LAMPORTS = 9_500_000n
-/** Mainnet rent is about twice devnet's (650,240 vs 329,600 lamports for an empty account, 7 Dec), so mainnet gets the
- * all-rent upper bound (8,297,130 * 650,240 / 329,600 = 16,368,632) rounded up, until a mainnet first add is measured. */
-export const FIRST_SETUP_MAINNET_LAMPORTS = 17_000_000n
+/** Mainnet rent is about twice devnet's (650,240 vs 329,600 lamports for an empty account). Measured on mainnet 7 Dec
+ * (crowd member 1: record, rollup hand-over, game account, fees): 10,080,680. Sent with ~14% to spare. */
+export const FIRST_SETUP_MAINNET_LAMPORTS = 11_500_000n
 export const firstSetupFor = (network: string | undefined) => (network === 'mainnet' ? FIRST_SETUP_MAINNET_LAMPORTS : FIRST_SETUP_LAMPORTS)
 
 export function playKeyMessage(wallet: string, network: string): string {

@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node --import tsx src/keeper/main.ts",
-    "test": "tsx --test src/keeper/*.test.ts src/cg/*.test.ts",
+    "test": "tsx --test src/keeper/*.test.ts src/cg/*.test.ts src/crowd/*.test.ts",
+    "crowd": "node --import tsx src/crowd/main.ts",
     "setup": "tsx src/setup.ts",
     "traffic-setup": "tsx src/traffic-setup.ts"
   },
