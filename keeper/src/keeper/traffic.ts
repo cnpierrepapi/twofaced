@@ -8,6 +8,7 @@
 //   ride MagicBlock's shuttle (6 Dec, shuttle.ts): the game account never leaves the rollup, so the bot keeps
 //   betting meanwhile and open bets keep riding, exactly like a player in the app. 0.003 SOL fee each way.
 // Not a product feature: refuses to start on mainnet. Bet sides and sizes are never logged.
+import { READS, calloutTimes, lieChance, pickTarget } from "./reads.js";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createTransferInstruction } from "@solana/spl-token";
 import { DELEGATION_PROGRAM_ID, deriveEphemeralAta, permissionPdaFromAccount } from "@magicblock-labs/ephemeral-rollups-sdk";
@@ -24,7 +25,7 @@ import { marketOfSlot } from "./lanes.js";
 
 const JOIN_CHANCE = Number(process.env.TRAFFIC_JOIN || 0.8); // per wallet per round
 const BLUFF_CHANCE = 0.4;
-const CHALLENGE_CHANCE = 0.3; // per wallet per round, then up to 3
+// how bots read the table: reads.ts (shared with the mainnet bot service)
 const REFILL_EVERY_MS = 120_000;
 const EXIT_EVERY_MS = Number(process.env.TRAFFIC_EXIT_EVERY_MIN || 60) * 60_000;
 
@@ -85,10 +86,9 @@ export function startTraffic(wallets: Keypair[], latest: () => Snapshot | null) 
           ];
         });
       }, (betAt - now) * 1000);
-      if (Math.random() < CHALLENGE_CHANCE) {
+      if (Math.random() < READS.chance) {
         const count = 1 + Math.floor(Math.random() * 3);
-        for (let k = 0; k < count; k++) {
-          const at = rand(Math.min(betAt + 3, lockTs - 6), lockTs - 5);
+        for (const at of calloutTimes(count, betAt, lockTs, Math.random)) {
           setTimeout(() => {
             void fire("challenge", w, slotId, round, async () => {
               const s = latest()?.slots.find((x) => x.slotId === slotId);
@@ -101,12 +101,15 @@ export function startTraffic(wallets: Keypair[], latest: () => Snapshot | null) 
               const picked = pickedTargets.get(key) ?? new Set<number>();
               const already = new Set((mine.challenges as any[]).slice(0, mine.challenge_count).map((c: any) => c.target));
               if (mine.challenge_count >= 3 || picked.size >= 3) return null;
-              const others = s.players.map((_, i) => i).filter((i) => i !== me && !already.has(i) && !picked.has(i));
-              if (!others.length) return null;
-              const target = pick(others);
+              const roster = (s.raw.roster as any[]).slice(0, s.players.length);
+              const incoming = roster.map(() => 0);
+              for (const e of roster) for (const c of (e.challenges as any[]).slice(0, e.challenge_count)) if (incoming[c.target] !== undefined) incoming[c.target]++;
+              const target = pickTarget(incoming.map((n) => ({ incoming: n })), me, new Set([...already, ...picked]), Math.random());
+              if (target === null) return null;
               picked.add(target);
               pickedTargets.set(key, picked);
-              return [ix("challenge", Buffer.concat([u8(target), bool(Math.random() < 0.5)]), { player: w.publicKey, slot: slotPda(slotId) })];
+              const saysLie = Math.random() < lieChance(roster[target].call, BigInt(s.raw.visible_up.toString()), BigInt(s.raw.visible_down.toString()));
+              return [ix("challenge", Buffer.concat([u8(target), bool(saysLie)]), { player: w.publicKey, slot: slotPda(slotId) })];
             });
           }, (at - now) * 1000);
         }
