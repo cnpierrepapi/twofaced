@@ -3,7 +3,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { makeActor, type Actor } from './characters'
-import { BLOCK, LAYOUT, LINES, PITCH, SEATS, Walker, tablePoint } from './nav'
+import { BLOCK, Crowd, LAYOUT, LINES, PITCH, SEATS, TABLE_TOP_R, Walker, tablePoint } from './nav'
+import { MARKET_NAMES } from '../lib/markets'
 
 export { SEATS }
 export interface CityOptions { mobile: boolean; stills?: boolean }
@@ -221,18 +222,19 @@ export function createCity(canvas: HTMLCanvasElement, opts: CityOptions): City {
   scene.add(instanced(box, std(0x2a2a33), posts))
   scene.add(instanced(box, new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffd36b, emissiveIntensity: 0.35, roughness: 0.4 }), lamps))
 
-  // the plaza: three card tables, one per market, with their names on boards
+  // the plaza: five card tables, one per market (same colours as the app's market cards), names on boards
   const boards: THREE.Object3D[] = []
-  const MARKET = [['SOL', '#9b7bff', 0x9b7bff], ['BTC', '#ffcc4d', 0xffcc4d], ['WIF', '#5ad1ff', 0x5ad1ff]] as const
-  MARKET.forEach(([name, css, col], k) => {
+  const COLOURS = [['#9b7bff', 0x9b7bff], ['#ffcc4d', 0xffcc4d], ['#5ad1ff', 0x5ad1ff], ['#c6ff3d', 0xc6ff3d], ['#ff8a3d', 0xff8a3d]] as const
+  MARKET_NAMES.forEach((name, k) => {
+    const [css, col] = COLOURS[k]
     const p = tablePoint(k)
     const t = new THREE.Group()
     t.position.set(p.x, 0, p.z)
-    const felt = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.14, 20), std(0x2f9a63, 0.9)); felt.position.y = 0.78; felt.castShadow = true
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.1, 20), std(col, 0.6)); rim.position.y = 0.72
+    const felt = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_TOP_R - 0.07, TABLE_TOP_R - 0.07, 0.14, 20), std(0x2f9a63, 0.9)); felt.position.y = 0.78; felt.castShadow = true
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_TOP_R, TABLE_TOP_R, 0.1, 20), std(col, 0.6)); rim.position.y = 0.72
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.26, 0.72, 8), std(0x3a2a22)); leg.position.y = 0.36; leg.castShadow = true
     t.add(felt, rim, leg)
-    const board = signBoard(name, css, 1.5)
+    const board = signBoard(name.toUpperCase(), css, 2.1)
     board.position.set(0, 2.55, 0)
     boards.push(board)
     const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.8, 0.08), std(0x2a2a33)); pole.position.y = 1.55
@@ -241,7 +243,7 @@ export function createCity(canvas: HTMLCanvasElement, opts: CityOptions): City {
   })
 
   // sign boards on walls facing the plaza side
-  const words: [string, string][] = [['LIAR?', '#ff3d8b'], ['HONEST?', '#5ad1ff'], ['UP', '#c6ff3d'], ['DOWN', '#ff3d8b'], ['BLUFF', '#ffcc4d'], ['ALL IN', '#c6ff3d']]
+  const words: [string, string][] = [['LIAR?', '#ff3d8b'], ['HONEST?', '#5ad1ff'], ['OVER', '#c6ff3d'], ['UNDER', '#ff3d8b'], ['BLUFF', '#ffcc4d'], ['ALL IN', '#c6ff3d']]
   const centre = (b: { x0: number; x1: number; z0: number; z1: number }) => Math.hypot((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2)
   const near = [...LAYOUT.buildings].filter((b) => b.h > 3).sort((a, b) => centre(a) - centre(b)).filter((_, k) => k % 2 === 0).slice(0, words.length)
   near.forEach((b, k) => {
@@ -258,6 +260,9 @@ export function createCity(canvas: HTMLCanvasElement, opts: CityOptions): City {
   interface Person3D { actor: Actor; walker: Walker; flash: number; turn: number }
   const people = new Map<string, Person3D>()
   const pickables: THREE.Object3D[] = []
+  // everyone walks as one crowd (nav.ts): they see each other, pass, queue, and bump instead of walking through
+  const crowd = new Crowd([])
+  const syncCrowd = () => { crowd.walkers = [...people.values()].map((p) => p.walker) }
 
   function setPeople(list: Person[]) {
     const want = new Set(list.map((p) => p.wallet))
@@ -266,6 +271,7 @@ export function createCity(canvas: HTMLCanvasElement, opts: CityOptions): City {
       pickables.splice(pickables.indexOf(p.actor.root), 1)
       people.delete(w)
     }
+    const before = people.size
     for (const p of list) {
       let q = people.get(p.wallet)
       if (!q) {
@@ -282,6 +288,7 @@ export function createCity(canvas: HTMLCanvasElement, opts: CityOptions): City {
       if (p.table != null) q.walker.seat(p.table, p.seat ?? 0)
       else q.walker.release()
     }
+    if (people.size !== before || crowd.walkers.length !== people.size) syncCrowd()
   }
 
   // ------------------------------------------------------------------ camera: drag to orbit, pinch / wheel to zoom
@@ -329,10 +336,12 @@ export function createCity(canvas: HTMLCanvasElement, opts: CityOptions): City {
   function frame() {
     const dt = Math.min(0.05, clock.getDelta())
     const t = clock.elapsedTime
+    crowd.step(dt)
     for (const p of people.values()) {
-      p.walker.step(dt)
       const r = p.actor.root
       r.position.set(p.walker.pos.x, 0.02, p.walker.pos.z)
+      // a bump: a short stagger to the side
+      r.rotation.z = p.walker.bumpT > 0 ? Math.sin(p.walker.bumpT * 40) * 0.12 * (p.walker.bumpT / 0.35) : 0
       const d = Math.atan2(Math.sin(p.walker.heading - p.turn), Math.cos(p.walker.heading - p.turn))
       p.turn += d * Math.min(1, dt * 10)
       r.rotation.y = p.turn

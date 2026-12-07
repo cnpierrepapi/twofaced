@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLive } from '../lib/useLive'
-import { MARKET_NAMES, RESULT, SIDE_UP } from '../lib/consts'
+import { MARKET_NAMES, RESULT } from '../lib/consts'
+import { sideWord } from '../lib/markets'
 import { aliasFor } from '../lib/names'
 import { recordOf } from '../lib/record'
 import { Guide } from '../Help'
@@ -14,6 +15,8 @@ const appUrl = () => {
 }
 const stills = new URLSearchParams(location.search).has('stills')
 const MIN_CROWD = 10
+/** Seat order round a table: the first few people sit apart, not shoulder to shoulder. */
+const SPREAD = [0, 3, 6, 2, 5, 1, 4]
 
 /** Passers-by so the city is never empty when the tables are quiet (no name card on them). */
 const EXTRAS = Array.from({ length: MIN_CROWD }, (_, i) => `extra-${i}-${'x'.repeat(30)}`)
@@ -36,10 +39,18 @@ export function Landing() {
 
   // everyone at an open or running table; the first few of each open round stand at that market's card table
   const people = useMemo(() => {
+    // one card table per market; its SOL and USDC rounds share the 7 seats, first come first seated
     const seats = new Map<string, { table: number; seat: number }>()
+    const taken = new Map<number, number>()
     for (const r of state?.rounds ?? []) {
       if (r.status !== 'open') continue
-      r.players.slice(0, SEATS).forEach((p, k) => { if (!seats.has(p.wallet)) seats.set(p.wallet, { table: r.market, seat: k }) })
+      for (const p of r.players) {
+        const k = taken.get(r.market) ?? 0
+        if (k >= SEATS) break
+        if (seats.has(p.wallet)) continue
+        seats.set(p.wallet, { table: r.market, seat: SPREAD[k] })
+        taken.set(r.market, k + 1)
+      }
     }
     const live = [...new Set(state?.rounds.filter((r) => r.status === 'open' || r.status === 'locked').flatMap((r) => r.players.map((p) => p.wallet)) ?? [])]
     return live.slice(0, 48).map((wallet) => ({ wallet, ...seats.get(wallet) }))
@@ -65,7 +76,7 @@ export function Landing() {
       if (r.result === RESULT.VOID || r.players.length < 2) continue
       const liars = r.players.filter((p) => p.call !== p.realSide)
       city.current?.flash(liars.map((p) => p.wallet))
-      setTicker(`${MARKET_NAMES[r.market]} ${r.result === SIDE_UP ? 'UP' : 'DOWN'} WON · ${liars.length} of ${r.players.length} were lying`)
+      setTicker(`${MARKET_NAMES[r.market]} · ${sideWord(r.market, r.result)} WON · ${liars.length} of ${r.players.length} were lying`)
     }
   }, [state?.reveals])
 
@@ -82,7 +93,7 @@ export function Landing() {
   const atTables = players.length
   const openBets = state?.rounds.reduce((a, r) => a + (r.status === 'open' ? r.players.length : 0), 0) ?? 0
   const last = state?.reveals.find((r) => r.result !== RESULT.VOID && r.players.length > 1)
-  const lastLine = last ? `${MARKET_NAMES[last.market]} ${last.result === SIDE_UP ? 'UP' : 'DOWN'} won · ${last.players.filter((p) => p.call !== p.realSide).length} of ${last.players.length} lying` : null
+  const lastLine = last ? `${MARKET_NAMES[last.market]} · ${sideWord(last.market, last.result)} won · ${last.players.filter((p) => p.call !== p.realSide).length} of ${last.players.length} lying` : null
   const rec = tip ? recordOf(state?.profiles[tip.wallet]) : null
 
   return (
@@ -99,7 +110,7 @@ export function Landing() {
       </header>
 
       <section className="lp-hero">
-        <span className="lp-tag">UP or DOWN on SOL, BTC and WIF</span>
+        <span className="lp-tag">The first bluffing prediction market</span>
         <h1>Say one thing.<br /><em>Bet another.</em></h1>
         <p>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take a cut of the liars' winnings.</p>
         <div className="lp-cta">
