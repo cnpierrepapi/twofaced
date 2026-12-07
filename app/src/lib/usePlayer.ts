@@ -6,7 +6,7 @@ import { Connection, PublicKey, Transaction, type TransactionInstruction } from 
 import { TOKEN_PROGRAM_ID } from '@solana/spl-token'
 import { useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { DELEGATION_PROGRAM_ID, EPHEMERAL_SPL_TOKEN_PROGRAM_ID, deriveEphemeralAta, deriveShuttleEphemeralAta, getAuthToken } from '@magicblock-labs/ephemeral-rollups-sdk'
-import { ENDPOINTS, profilePda, type Network } from './game'
+import { ENDPOINTS, betPda, decodeBet, profilePda, type Network } from './game'
 import { CURRENCIES, MINTS, type Currency } from './currency'
 import {
   SHUTTLE_FEE_LAMPORTS, SHUTTLE_META_SIZE, challengeIx, depositPlan, joinIxs, newShuttleId, parseShuttleMeta, placeBetIxs,
@@ -283,6 +283,19 @@ export function usePlayer(network: Network) {
     await send(tee, [challengeIx({ player: publicKey, ...o })], o.saysLie ? 'call LIAR' : 'call HONEST', true)
   })
 
-  return { ...st, address, signedIn: !!tee, signIn, refresh, deposit, withdraw, recover, feeSol: FEE_SOL, bet, challenge, clearBusy: () => busy({ kind: 'idle' }) }
+  /** Your own hidden bets on these tables (only readable with your sign-in). Keyed by slot id; a bet from an older
+   * round on the same table is left out. */
+  const readMyBets = useCallback(async (seats: { slotId: number; round: number; currency: Currency }[]) => {
+    const out: Record<number, { realSide: number; amount: number }> = {}
+    if (!publicKey || !tee || !seats.length) return out
+    const infos = await tee.getMultipleAccountsInfo(seats.map((x) => betPda(x.slotId, publicKey)), 'confirmed')
+    infos.forEach((info, i) => {
+      if (!info?.data.length) return
+      try { const b = decodeBet(info.data, seats[i].currency); if (b.round === seats[i].round) out[seats[i].slotId] = { realSide: b.realSide, amount: b.amount } } catch { /* not a bet */ }
+    })
+    return out
+  }, [publicKey, tee])
+
+  return { ...st, address, signedIn: !!tee, signIn, refresh, deposit, withdraw, recover, feeSol: FEE_SOL, bet, challenge, readMyBets, clearBusy: () => busy({ kind: 'idle' }) }
 }
 export type Player = ReturnType<typeof usePlayer>

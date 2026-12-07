@@ -6,6 +6,7 @@
 //   GET /api/stats/markets?window=...                 honesty, bluff gap, calls vs money, honesty by hour
 //   GET /api/export/{rounds,bets,challenges}.{csv,json}?since=<unix seconds>
 // Results are cached for 30 s, and cleared whenever a new round comes in.
+import { historyRow } from '../src/lib/profile.ts'
 import { FLOORS, forCurrency, inWindow, leaderboards, marketStats, playerStats, ratings, type Dataset, type Rating } from '../src/lib/stats.ts'
 import type { Currency } from '../src/lib/currency.ts'
 import type { HistoryStore } from './history.ts'
@@ -93,9 +94,12 @@ export class StatsApi {
       const all = players[wallet]
       // skill from every round; money and volume from this currency only
       const stats = all ? { ...all, volume: mine?.volume ?? 0, pnl: money } : null
-      const recent = this.store.playerRounds(wallet, 30).map((b) => ({
-        ...b, face: b.call === b.realSide ? 'honest' : 'bluff', won: b.realSide === b.result, profit: Math.round((b.payout - b.amount) * 1e9) / 1e9,
-      }))
+      // every round, newest first (up to 200): how it went, what settled it, and the call-outs both ways
+      const recent = this.store.playerRounds(wallet, 200).flatMap((b) => {
+        const v = this.store.round(...(b.key.split(':').map(Number) as [number, number]))
+        const row = v ? historyRow(v, wallet) : null
+        return row ? [{ ...row, face: b.call === b.realSide ? 'honest' : 'bluff', won: row.outcome === 'won' }] : []
+      })
       return ok({ wallet, handle: this.handles()[wallet] ?? null, window: w.name, currency, floors: FLOORS, baseline, stats, money, rating: this.ratings()[wallet] ?? null, recent })
     }
     if (what === 'round') {

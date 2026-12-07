@@ -102,7 +102,17 @@
 .sp-ratings b { color: var(--ink); }
 .sp-h3 { margin: 28px 0 8px; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim); }
 .sp-rounds { list-style: none; padding: 0; margin: 0; }
-.rr { display: grid; grid-template-columns: 90px 1fr 70px 90px; gap: 12px; align-items: center; padding: 10px 4px; min-height: 46px; border-bottom: 1px solid var(--line); text-decoration: none; }
+.rr { display: grid; grid-template-columns: 90px 120px 1fr auto auto; gap: 12px; align-items: center; padding: 10px 4px; min-height: 46px; border-bottom: 1px solid var(--line); text-decoration: none; }
+button.rr .rr-money, button.rr .rr-profit { white-space: nowrap; text-align: right; }
+button.rr { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.oc { font: 800 11px 'JetBrains Mono', monospace; letter-spacing: 1px; padding: 4px 7px; border-radius: 2px; justify-self: start; }
+.oc.won { background: var(--up); color: #0b0b0f; } .oc.lost { background: var(--down); color: #0b0b0f; } .oc.refunded { border: 1px solid var(--line); color: var(--dim); }
+.hi-body { padding: 10px 4px 16px 106px; font-size: 14px; line-height: 1.5; border-bottom: 1px solid var(--line); }
+.hi-body p { margin: 0 0 8px; } .hi-body ul { margin: 0 0 10px; padding-left: 18px; } .hi-body li.ok { color: var(--up); } .hi-body li.miss { color: var(--down); }
+.inplay { margin: 18px 0 8px; } .inplay ul { list-style: none; padding: 0; margin: 0; }
+.inplay li { display: grid; grid-template-columns: 90px 170px 1fr 70px; gap: 6px 12px; align-items: baseline; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.inplay .ip-more { grid-column: 2 / -1; } .inplay .t { text-align: right; font-weight: 700; } .inplay .small, .hi-body .small { font-size: 12px; }
+.inplay .accuse { font: 700 10px 'JetBrains Mono', monospace; padding: 2px 5px; border-radius: 2px; } .inplay .accuse.lie { color: var(--lie); border: 1px solid var(--lie); } .inplay .accuse.truth { color: var(--honest); border: 1px solid rgba(159,216,255,.5); }
 .rr:hover { background: var(--panel); }
 .rr > :last-child { text-align: right; }
 .sp-tag { font: 700 10px 'JetBrains Mono', monospace; letter-spacing: 1px; padding: 3px 6px; border-radius: 2px; justify-self: start; }
@@ -157,7 +167,8 @@
   .tiles { grid-template-columns: 1fr; }
   .tile { min-height: 0; }
   .split { grid-template-columns: 1fr; gap: 4px; }
-  .rr { grid-template-columns: 92px 1fr auto; font-size: 14px; }
+  .rr { grid-template-columns: 84px 1fr auto; font-size: 14px; } button.rr .rr-money { display: none; } button.rr .rr-said { grid-column: 2 / -1; grid-row: 2; }
+  .hi-body { padding-left: 4px; } .inplay li { grid-template-columns: auto 1fr auto; } .inplay .ip-said { grid-column: 1 / -1; } .inplay .ip-more { grid-column: 1 / -1; }
   .rr .sp-tag { display: none; }
   .sp-hero.row .sp-share { margin-left: 0; }
   .sp-gap b { font-size: 48px; }

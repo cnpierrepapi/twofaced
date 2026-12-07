@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'buffer'
 import { PublicKey } from '@solana/web3.js'
 import { BN } from '@anchor-lang/core'
-import { PROGRAM_ID, coder, decodeReveal, decodeRound, poolPda, slotPda, betPda } from './game.ts'
+import { PROGRAM_ID, coder, decodeBet, decodeReveal, decodeRound, poolPda, slotPda, betPda } from './game.ts'
 
 const KEY = (n: number) => new PublicKey(Buffer.alloc(32, n))
 const ZERO = new PublicKey(Buffer.alloc(32))
@@ -90,4 +90,10 @@ test('a reveal keeps the facts next to every real bet', async () => {
   assert.deepEqual(v.facts, r.facts)
   assert.deepEqual(v.players.map((p) => [p.realSide, p.amount, p.payout]), [[2, 0.001, 0], [1, 0.002, 0.00388], [2, 0.001, 0]])
   assert.deepEqual(v.players[0].challengeRight, [true])
+})
+
+test('your own bet (readable only with your sign-in): real side and amount, in the table currency', async () => {
+  const data = await enc('Bet', { slot: slotPda(8), player: KEY(1), round_number: 14n, index: 2, call: 2, real_side: 1, amount: 500_000_000n, bump: 255 })
+  assert.deepEqual(decodeBet(data, 'SOL'), { round: 14, seat: 2, call: 2, realSide: 1, amount: 0.5 })
+  assert.equal(decodeBet(data, 'USDC').amount, 500)
 })

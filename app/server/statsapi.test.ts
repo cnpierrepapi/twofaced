@@ -49,6 +49,18 @@ test('player page: stats, ratings, recent rounds; unknown or malformed wallets h
   assert.ok(p.stats.rounds >= 1)
   assert.ok(Array.isArray(p.recent) && p.recent.length >= 1)
   assert.ok(['bluff', 'honest'].includes(p.recent[0].face))
+  // 7 Dec: every row says how it went, carries what settled it and the call-outs both ways, newest first
+  for (const r of p.recent) {
+    assert.ok(['won', 'lost', 'refunded'].includes(r.outcome), r.outcome)
+    assert.ok(r.facts && typeof r.facts.line === 'number')
+    assert.ok(Array.isArray(r.made) && Array.isArray(r.received))
+  }
+  for (let i = 1; i < p.recent.length; i++) assert.ok(p.recent[i - 1].settledAt >= p.recent[i].settledAt)
+  const seatOf = reveals.find((r) => r.players.some((x) => x.wallet === w))!
+  const mine = p.recent.find((r: any) => r.key === `${seatOf.slotId}:${seatOf.round}`)
+  const seat = seatOf.players.find((x) => x.wallet === w)!
+  assert.equal(mine.profit, Math.round((seat.payout - seat.amount) * 1e9) / 1e9)
+  assert.equal(mine.made.length, seat.challenges.length)
   assert.equal(get('/api/stats/player/not-a-wallet').status, 400)
   const nobody = json('/api/stats/player/11111111111111111111111111111111')
   assert.equal(nobody.stats, null)

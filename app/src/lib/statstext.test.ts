@@ -14,6 +14,9 @@ test('below the floor we say how many more are needed, not a number', () => {
   assert.equal(needText(3, 10, 'call-out'), 'Needs 10 call-outs. Has 3.')
   assert.equal(needText(1, 10, 'round'), 'Needs 10 rounds. Has 1.')
   assert.equal(needText(0, 10, 'call-out'), 'Needs 10 call-outs. Has none yet.')
+  // the poker-face tile counts call-outs made ON the player (7 Dec: the words came out as "Has none yet. on them")
+  assert.equal(needText(0, 10, 'call-out', 'on them'), 'Needs 10 call-outs on them. Has none yet.')
+  assert.equal(needText(4, 10, 'call-out', 'on them'), 'Needs 10 call-outs on them. Has 4.')
 })
 
 test('the board headline only names a reader whose worst case still beats the bar', () => {

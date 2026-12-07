@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { markGuideSeen, shouldShowGuide } from './lib/guide'
+import { navigate } from './Link'
 
 const store = () => (typeof window === 'undefined' ? undefined : window.localStorage)
 
@@ -15,8 +16,8 @@ export function Help() {
   )
 }
 
-/** The how-to-play dialog on its own (the landing page opens it from its own button). */
-export function Guide({ onClose }: { onClose: () => void }) {
+/** The how-to-play dialog on its own (the landing page opens it from its own button, with `arenaHref` = the app). */
+export function Guide({ onClose, arenaHref }: { onClose: () => void; arenaHref?: string }) {
   const closeBtn = useRef<HTMLButtonElement>(null)
   const open = true
   const close = () => {
@@ -77,9 +78,12 @@ export function Guide({ onClose }: { onClose: () => void }) {
                 <summary>How long is a round, and what's the fee?</summary>
                 <p>Each market runs on its own clock. Crown every 5 minutes, Births 15 min every 15, the race every 30, Births next hour and the $100 club every hour.</p>
                 <p>Betting stays open that long. Then betting closes and the thing you bet on gets counted.</p>
-                <p>The house takes 3% of the pot, and never more than the losing side put in.</p>
+                <p>The house takes 3% of what the winners win. Never your stake. Win 1 SOL off the losing side and you keep 0.97 of it.</p>
               </details>
             </div>
+            {arenaHref
+              ? <a className="go-arena" href={arenaHref} onClick={() => markGuideSeen(store())}>Go to the arena</a>
+              : <button className="go-arena" onClick={() => { close(); navigate({ page: 'tables' }) }}>Go to the arena</button>}
           </div>
         </div>
       )}

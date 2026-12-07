@@ -52,6 +52,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .moneypanel { position: absolute; right: 0; top: calc(100% + 10px); z-index: 30; width: min(360px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 14px 16px 12px; box-shadow: 0 18px 40px rgba(0,0,0,.55); text-align: left; }
 .mp-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 .mp-head b { font-size: 15px; }
+.mp-me { font-size: 15px; font-weight: 800; color: var(--ink); text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 3px; }
 .mp-head .txclose { margin-left: auto; }
 .mp-bal { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .mp-bal div { display: flex; flex-direction: column; gap: 2px; }
@@ -291,3 +292,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }
 }
+
+/* the guide's way out: straight to the tables */
+.go-arena { display: block; width: 100%; margin-top: 18px; min-height: 52px; padding: 14px 18px; border: 0; border-radius: 3px; background: var(--gold); color: #0b0b0f; font-family: inherit; font-weight: 800; font-size: 17px; line-height: 1.2; text-align: center; text-decoration: none; letter-spacing: .3px; cursor: pointer; box-shadow: 4px 4px 0 #0b0b0f; }
+.go-arena:hover { filter: brightness(1.05); } .go-arena:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }

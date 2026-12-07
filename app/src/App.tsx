@@ -43,6 +43,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
   const onTables = route.page === 'tables'
   const player = usePlayer(network)
   const me = player.address ?? previewWallet(state?.network)
+  const mine = route.page === 'player' && !!player.address && route.wallet === player.address
   const [cur, setCur] = useCurrency()
   const players = new Set(state?.rounds.flatMap((r) => r.players.map((p) => p.wallet)) ?? []).size
   const liveBets = state?.rounds.reduce((a, r) => a + (r.status === 'open' ? r.players.length : 0), 0) ?? 0
@@ -50,7 +51,8 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
     <div className="page">
       <nav className="navbar" aria-label="Pages">
         <Link to={{ page: 'tables' }} className={`pagelink ${onTables ? 'on' : ''}`}>Tables</Link>
-        <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' ? 'on' : ''}`}>Stats</Link>
+        <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' && !mine ? 'on' : ''}`}>Stats</Link>
+        {player.address && <Link to={{ page: 'player', wallet: player.address }} className={`pagelink ${mine ? 'on' : ''}`}>My profile</Link>}
         <Help />
       </nav>
       <header className={`top ${onTables ? '' : 'compact'}`}>
@@ -92,7 +94,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
         </main>
       )}
       {route.page === 'board' && <BoardPage />}
-      {route.page === 'player' && <PlayerPage key={route.wallet} wallet={route.wallet} />}
+      {route.page === 'player' && <PlayerPage key={route.wallet} wallet={route.wallet} state={state} now={now} player={player} />}
       {route.page === 'round' && <RoundPage key={`${route.slot}:${route.round}`} slot={route.slot} round={route.round} />}
     </div>
   )

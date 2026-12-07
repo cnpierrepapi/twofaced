@@ -135,7 +135,7 @@ export function Landing() {
           <span className="rec">{rec.honest}{rec.reads ? ` · ${rec.reads}` : ''}</span>
         </div>
       )}
-      {guide && <Guide onClose={() => setGuide(false)} />}
+      {guide && <Guide onClose={() => setGuide(false)} arenaHref={appUrl()} />}
     </div>
   )
 }

@@ -9,8 +9,9 @@ export function edgeText(x: number) {
   return p > 0 ? `+${p}%` : `${p}%`
 }
 
-export function needText(has: number, floor: number, noun: string) {
-  return `Needs ${floor} ${noun}s. Has ${has === 0 ? 'none yet' : has}.`
+/** "Needs 10 call-outs. Has 3." `where` qualifies the noun: "Needs 10 call-outs on them. Has none yet." */
+export function needText(has: number, floor: number, noun: string, where = '') {
+  return `Needs ${floor} ${noun}s${where ? ` ${where}` : ''}. Has ${has === 0 ? 'none yet' : has}.`
 }
 
 /** The leaderboard's top line. Only names a reader if even the low end of their range beats the bar. */

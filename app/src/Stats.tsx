@@ -2,11 +2,13 @@
 // Everything comes from /api/stats/*. Small samples show what's missing instead of a number.
 import { useEffect, useState, type ReactNode } from 'react'
 import './stats.css'
-import { MARKETS, type RevealView } from './lib/game'
+import { MARKETS, type LiveState, type RevealView } from './lib/game'
 import { MARKET_NAMES } from './lib/consts'
 import { aliasFor } from './lib/names'
-import { short } from './lib/format'
-import { settledText, sideWord, voidText } from './lib/markets'
+import { clock, short } from './lib/format'
+import { leanOf, settledText, sideWord, voidText } from './lib/markets'
+import { liveSeats, type HistoryRow } from './lib/profile'
+import type { Player } from './lib/usePlayer'
 import { ProofLinks } from './Market'
 import { CURRENCIES, amount, type Currency } from './lib/currency'
 import { useCurrency } from './lib/useCurrency'
@@ -262,17 +264,20 @@ interface PlayerData {
   wallet: string; handle: string | null; floors: { rounds: number; reads: number; readAt: number }; baseline: Baseline
   stats: PlayerStats | null; rating: Rating | null
   currency: Currency
-  recent: { key: string; settledAt: number; market: number; currency?: Currency; result: number; call: number; realSide: number; amount: number; payout: number; profit: number; face: 'honest' | 'bluff'; won: boolean }[]
+  recent: (HistoryRow & { face: 'honest' | 'bluff' })[]
 }
 const side = (s: number, market: number) => sideWord(market, s)
+const OUTCOME_WORD = { won: 'WON', lost: 'LOST', refunded: 'REFUNDED' } as const
 
 const PLAYER_WINDOWS: { id: Win; label: string }[] = [{ id: '24h', label: 'Last 24h' }, { id: 'all', label: 'All time' }]
 
-export function PlayerPage({ wallet }: { wallet: string }) {
+/** Anyone's page; on your own (signed in) the tables you're at also show your hidden side and amount. */
+export function PlayerPage({ wallet, state, now, player }: { wallet: string; state: LiveState | null; now: number; player: Player }) {
   const [win, setWin] = useState<Win>(() => (new URLSearchParams(window.location.search).get('w') === '24h' ? '24h' : 'all'))
   const pick = (w: Win) => { setWin(w); window.history.replaceState(null, '', `${window.location.pathname}${w === 'all' ? '' : '?w=24h'}`) }
   const [cur, setCur] = useCurrency()
-  const { data, error } = useJson<PlayerData>(`/api/stats/player/${wallet}?window=${win}&currency=${cur}`)
+  const { data, error } = useJson<PlayerData>(`/api/stats/player/${wallet}?window=${win}&currency=${cur}`, 20_000)
+  const isMe = player.address === wallet
   const name = data?.handle ? `@${data.handle}` : aliasFor(wallet)
   return (
     <section className="sp player">
@@ -280,25 +285,66 @@ export function PlayerPage({ wallet }: { wallet: string }) {
       <div className="sp-hero row">
         <Mask wallet={wallet} size={72} />
         <div>
-          <p className="sp-kicker">Player</p>
+          <p className="sp-kicker">{isMe ? 'You' : 'Player'}</p>
           <h2>{name}</h2>
           <p className="sp-sub mono" title={wallet}>{short(wallet)}</p>
         </div>
         <Share />
       </div>
+      {state && <InPlay wallet={wallet} state={state} now={now} player={player} isMe={isMe} />}
       <div className="seg player-seg" role="radiogroup" aria-label="Time window">
         {PLAYER_WINDOWS.map((w) => <button key={w.id} role="radio" aria-checked={win === w.id} className={win === w.id ? 'on' : ''} onClick={() => pick(w.id)}>{w.label}</button>)}
       </div>
       <CurrencySeg cur={cur} onPick={setCur} />
-      {!data ? <Loading error={error} /> : !data.stats ? <p className="sp-msg">{win === '24h' ? 'No rounds in the last 24 hours.' : 'No rounds for this wallet yet.'}</p> : <PlayerBody d={data} win={win} />}
+      {!data ? <Loading error={error} /> : !data.stats ? <p className="sp-msg">{win === '24h' ? 'No finished rounds in the last 24 hours.' : 'No finished rounds yet.'}</p> : <PlayerBody d={data} win={win} handles={state?.handles ?? {}} names={state?.markets?.names ?? {}} />}
     </section>
   )
 }
 
-function PlayerBody({ d, win }: { d: PlayerData; win: Win }) {
+/** The tables this player is at right now. Your own hidden side and amount show only on your page, signed in. */
+function InPlay({ wallet, state, now, player, isMe }: { wallet: string; state: LiveState; now: number; player: Player; isMe: boolean }) {
+  const seats = liveSeats(state.rounds, wallet, now)
+  const [mine, setMine] = useState<Record<number, { realSide: number; amount: number }>>({})
+  const want = isMe && player.signedIn ? seats.map((x) => `${x.slotId}:${x.round}`).join(',') : ''
+  useEffect(() => {
+    if (!want) return
+    let live = true
+    player.readMyBets(seats.map((x) => ({ slotId: x.slotId, round: x.round, currency: x.currency }))).then((b) => { if (live) setMine(b) }).catch(() => {})
+    return () => { live = false }
+  }, [want]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!seats.length) return null
+  return (
+    <div className="inplay">
+      <h3 className="sp-h3">In play now · {seats.length}</h3>
+      <ul>
+        {seats.map((x) => {
+          const r = state.rounds.find((q) => q.slotId === x.slotId)!
+          const lean = x.status === 'running' ? leanOf(r, state.markets) : null
+          const bet = mine[x.slotId]
+          return (
+            <li key={x.slotId}>
+              <span className={`tag ${x.status === 'betting' ? 'live' : ''}`}>{x.status === 'betting' ? 'BETTING' : x.status === 'running' ? 'RUNNING' : 'PAYING'}</span>
+              <span className="mono ip-mkt">{MARKET_NAMES[x.market]} #{x.round} <span className="dim">{x.currency}</span></span>
+              <span className="ip-said">said <b>{side(x.call, x.market)}</b>{bet && <> · really <b className={bet.realSide === 1 ? 'up' : 'down'}>{side(bet.realSide, x.market)} {amount(bet.amount, x.currency)}</b> <span className="dim small">(only you see this)</span></>}</span>
+              <span className="mono t">{x.endsAt ? clock(x.endsAt - now) : ''}</span>
+              <span className="ip-more dim small">
+                {lean && <>{lean.text} </>}
+                {x.made.length > 0 && <>You called {x.made.map((m, i) => <span key={i}>{i > 0 && ', '}{nameOf(m.wallet, state.handles)} {m.saysLie ? 'a liar' : 'honest'}</span>)}. </>}
+                {(x.liarCalls > 0 || x.honestCalls > 0) && <>On {isMe ? 'you' : 'them'}: {x.liarCalls > 0 && <span className="accuse lie">LIAR ×{x.liarCalls}</span>} {x.honestCalls > 0 && <span className="accuse truth">HONEST ×{x.honestCalls}</span>}</>}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {isMe && !player.signedIn && <p className="dim small">Sign in (top right) to see your hidden side and amount here.</p>}
+    </div>
+  )
+}
+
+function PlayerBody({ d, win, handles, names }: { d: PlayerData; win: Win; handles: Record<string, string>; names: Record<string, string> }) {
   const s = d.stats!
-  const [more, setMore] = useState(false)
-  const shown = more ? d.recent : d.recent.slice(0, 5)
+  const [shown, setShown] = useState(10)
+  const won = d.recent.filter((r) => r.outcome === 'won').length, lost = d.recent.filter((r) => r.outcome === 'lost').length
   return (
     <>
       <div className="tiles">
@@ -316,7 +362,7 @@ function PlayerBody({ d, win }: { d: PlayerData; win: Win }) {
             <b className={`t-big mono ${s.faceEdge.lo > 0 ? 'up' : ''}`}>{edgeText(s.faceEdge.value)}</b>
             <RangeBar edge={s.faceEdge} label="Poker face edge" />
             <span className="t-note">Fooled {s.fooled!.k} of {s.fooled!.n} readers. Readers miss {pct(1 - d.baseline.readerAccuracy)} of the time.</span>
-          </> : <span className="t-need">{needText(s.fooled?.n ?? 0, d.floors.readAt, 'call-out')} on them</span>}
+          </> : <span className="t-need">{needText(s.fooled?.n ?? 0, d.floors.readAt, 'call-out', 'on them')}</span>}
         </div>
         <div className="tile">
           <span className="t-label">Honesty</span>
@@ -333,26 +379,39 @@ function PlayerBody({ d, win }: { d: PlayerData; win: Win }) {
           </dl>
         </div>
       </div>
-      {win === '24h' && <p className="sp-p">Numbers above cover the last 24 hours. Ratings and recent rounds are all-time.</p>}
+      {win === '24h' && <p className="sp-p">Numbers above cover the last 24 hours. Ratings and history are all-time.</p>}
       {d.rating && <p className="sp-ratings mono" title="Every call-out is a duel. Everyone starts at 1200.">Reader rating <b>{Math.round(d.rating.reader)}</b> <span className="dim">({d.rating.readerN})</span> · Poker face rating <b>{Math.round(d.rating.face)}</b> <span className="dim">({d.rating.faceN})</span></p>}
-      <h3 className="sp-h3">Recent rounds</h3>
+      <h3 className="sp-h3">History · {d.recent.length} {d.recent.length === 1 ? 'round' : 'rounds'} · won {won} · lost {lost}</h3>
       <ul className="sp-rounds">
-        {shown.map((r) => {
-          const [slot, round] = r.key.split(':').map(Number)
-          return (
-            <li key={r.key}>
-              <Link to={{ page: 'round', slot, round }} className="rr">
-                <span className="mono dim">{MARKET_NAMES[r.market]} #{round}</span>
-                <span>said <b>{side(r.call, r.market)}</b>, bet <b>{side(r.realSide, r.market)}</b></span>
-                <span className={`sp-tag ${r.face === 'bluff' ? 'b' : 'h'}`}>{r.face === 'bluff' ? 'BLUFF' : 'HONEST'}</span>
-                <span className={`mono ${r.profit > 0 ? 'up' : r.profit < 0 ? 'down' : 'dim'}`}>{r.profit === 0 ? 'even' : signed(r.profit, r.currency ?? 'USDC')}</span>
-              </Link>
-            </li>
-          )
-        })}
+        {d.recent.slice(0, shown).map((r) => <HistoryItem key={r.key} r={r} handles={handles} names={names} />)}
       </ul>
-      {d.recent.length > 5 && <button className="sp-show" onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show ${d.recent.length - 5} more`}</button>}
+      {d.recent.length > shown && <button className="sp-show" onClick={() => setShown(shown + 20)}>Show {Math.min(20, d.recent.length - shown)} more</button>}
     </>
+  )
+}
+
+/** One finished round: how it went in one line; the facts and the call-outs behind a click. */
+function HistoryItem({ r, handles, names }: { r: PlayerData['recent'][number]; handles: Record<string, string>; names: Record<string, string> }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <li className={`hi ${r.outcome} ${open ? 'open' : ''}`}>
+      <button className="rr" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={`oc ${r.outcome}`}>{OUTCOME_WORD[r.outcome]}</span>
+        <span className="mono dim rr-mkt">{MARKET_NAMES[r.market]} #{r.round}</span>
+        <span className="rr-said">said <b>{side(r.call, r.market)}</b>, bet <b>{side(r.realSide, r.market)}</b>{r.face === 'bluff' && <span className="sp-tag b">BLUFF</span>}</span>
+        <span className="mono dim rr-money">{amount(r.amount, r.currency)} → {amount(r.payout, r.currency)}</span>
+        <span className={`mono rr-profit ${r.profit > 0 ? 'up' : r.profit < 0 ? 'down' : 'dim'}`}>{r.profit === 0 ? 'even' : signed(r.profit, r.currency)}</span>
+      </button>
+      {open && (
+        <div className="hi-body">
+          <p>{r.outcome === 'refunded' ? 'Called off. Everyone got their stake back.' : <>{sideWord(r.market, r.result)} won. {settledText(r.market, r.facts, names)}</>} <ProofLinks market={r.market} facts={r.facts} /></p>
+          {r.outcome === 'won' && r.profit === 0 && r.made.every((c) => c.moved === 0) && r.received.every((c) => c.moved === 0) && <p className="dim">Won, but the losing side was too small to leave any winnings after the fee (rounds before 7 Dec ~10:07 UTC used the old fee rule).</p>}
+          {r.made.length > 0 && <ul>{r.made.map((c, i) => <li key={i} className={c.right ? 'ok' : 'miss'}>{calloutLine('You', nameOf(c.wallet, handles), c.saysLie, c.right, c.moved, r.currency).replace('You called', 'Called')}</li>)}</ul>}
+          {r.received.length > 0 && <ul>{r.received.map((c, i) => <li key={i} className={c.right ? 'miss' : 'ok'}>{nameOf(c.wallet, handles)} called this {c.saysLie ? 'a lie' : 'honest'}. {c.right ? `They were right${c.moved > 0 ? `: took ${amount(c.moved, r.currency)}` : ''}.` : `They were wrong${c.moved > 0 ? `: paid ${amount(c.moved, r.currency)}` : ''}.`}</li>)}</ul>}
+          <Link to={{ page: 'round', slot: r.slotId, round: r.round }} className="band-link">See the whole round</Link>
+        </div>
+      )}
+    </li>
   )
 }
 

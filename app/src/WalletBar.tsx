@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
 import { useWalletModal } from '@solana/wallet-adapter-react-ui'
 import { amount, type Currency } from './lib/currency'
+import { Link } from './Link'
 import { aliasFor } from './lib/names'
 import type { Player } from './lib/usePlayer'
 
@@ -44,7 +45,7 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
   return (
     <div className="moneypanel" role="dialog" aria-label={`Your ${cur}`}>
       <div className="mp-head">
-        <b>{p.address ? aliasFor(p.address) : ''}</b>
+        {p.address ? <Link to={{ page: 'player', wallet: p.address }} className="mp-me" onGo={onClose} title="Your profile: every round, won or lost">{aliasFor(p.address)} · profile</Link> : null}
         <span className="mono dim">{p.address ? `${p.address.slice(0, 4)}…${p.address.slice(-4)}` : ''}</span>
         <button className="txclose" aria-label="Close" onClick={onClose}>×</button>
       </div>

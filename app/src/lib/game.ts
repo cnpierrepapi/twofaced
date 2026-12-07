@@ -172,3 +172,9 @@ export function decodeProfile(data: Buffer | Uint8Array): ProfileView & { player
     reads: raw.reads, rightReads: raw.right_reads, netPnl: n(raw.net_pnl) / 10 ** USDC_DECIMALS, netPnlSol: n(raw.net_pnl_sol) / 10 ** DECIMALS.SOL,
   }
 }
+
+/** The player's own bet on a table (private on the rollup: only a signed-in owner can read it). */
+export function decodeBet(data: Buffer | Uint8Array, currency: Currency) {
+  const raw: any = coder.decode('Bet', Buffer.from(data))
+  return { round: n(raw.round_number), seat: raw.index as number, call: raw.call as number, realSide: raw.real_side as number, amount: units(raw.amount, currency) }
+}

@@ -23,7 +23,8 @@ export function useRoute(): Route {
   return parseRoute(path)
 }
 
-export function Link({ to, children, className, title }: { to: Route; children: ReactNode; className?: string; title?: string }) {
+/** `onGo` runs after a plain click navigates (e.g. close the menu the link sits in). */
+export function Link({ to, children, className, title, onGo }: { to: Route; children: ReactNode; className?: string; title?: string; onGo?: () => void }) {
   return (
     <a
       href={fullHref(to)}
@@ -33,6 +34,7 @@ export function Link({ to, children, className, title }: { to: Route; children: 
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
         e.preventDefault()
         navigate(to)
+        onGo?.()
       }}
     >
       {children}
