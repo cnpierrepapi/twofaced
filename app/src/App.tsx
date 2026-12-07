@@ -3,6 +3,7 @@ import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react
 import { WalletModalProvider } from '@solana/wallet-adapter-react-ui'
 import '@solana/wallet-adapter-react-ui/styles.css'
 import { BROWSER_RPC, MARKETS, type LiveState, type Network } from './lib/game'
+import { MARKET_ORDER } from './lib/markets'
 import { useLive } from './lib/useLive'
 import { Market, RevealBand } from './Market'
 import { Help } from './Help'
@@ -61,7 +62,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
         </Link>
         <div className="pitch">
           <p className="line">Call it in public. Bet it in private.<br />Catch the liars, or be one.</p>
-          <p className="sub">UP or DOWN on SOL, BTC and WIF. Everyone sees your call. Nobody sees your real bet until the reveal.</p>
+          <p className="sub">Five markets on live Solana data, settled by CoinGecko. Everyone sees your call. Nobody sees your real bet until the reveal.</p>
         </div>
         <div className="side">
           <div className="side-row">
@@ -87,7 +88,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
       {onTables && state && <RevealBand state={state} cur={cur} />}
       {onTables && (
         <main className="tables">
-          {state ? MARKETS.map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} cur={cur} player={player} />) : <p className="loading">Pulling up a chair…</p>}
+          {state ? MARKET_ORDER.map((id) => MARKETS[id]).map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} cur={cur} player={player} />) : <p className="loading">Pulling up a chair…</p>}
         </main>
       )}
       {route.page === 'board' && <BoardPage />}

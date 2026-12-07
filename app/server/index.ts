@@ -2,16 +2,19 @@
 //   GET /api/live   server-sent events: the whole public state once, then each second only what changed (feed.ts)
 //   GET /api/state  the same state as plain JSON
 //   POST /api/handle  claim a handle: { wallet, handle, issued, signature } (signed message, see handles.ts)
-// Reads only public accounts on the rollup, without logging in (slots, prices, and pools after their reveal).
+//   GET /proof/<market>/<sha256>.json.gz  a sealed CoinGecko snapshot, passed through from the keeper (keeperfeed.ts)
+// Reads only public accounts on the rollup, without logging in (tables, profiles, and pools after their reveal),
+// plus the keeper's live CoinGecko numbers every 30 s (the browser never talks to CoinGecko or the keeper).
 import { RPC_MAX_BODY, checkRpcBody, rpcUpstream } from './rpc.ts'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Connection, PublicKey } from '@solana/web3.js'
 import {
-  ENDPOINTS, MARKETS, SLOT_IDS, decodeFeed, decodeProfile, decodeReveal, decodeRound, poolPda, profilePda, slotPda,
+  ENDPOINTS, MARKETS, SLOT_IDS, decodeProfile, decodeReveal, decodeRound, poolPda, profilePda, slotPda,
   type LiveState, type Network, type RevealView, type RoundView,
 } from '../src/lib/game.ts'
+import { PoolNames, parseKeeperMarkets, proofPath } from './keeperfeed.ts'
 import type { ProfileView } from '../src/lib/record.ts'
 import { HandleStore } from './handles.ts'
 import zlib from 'node:zlib'
@@ -36,10 +39,10 @@ const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
 const DIST = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'dist')
 const tee = new Connection(ENDPOINTS[NETWORK].tee, 'confirmed')
 fs.mkdirSync(DATA_DIR, { recursive: true })
-// History files per network and season. Season 2 on devnet = the 5 Dec reset (24 tables, SOL + USDC): the new
-// tables count rounds from 1 again, so the old files (reveals.jsonl, history.db) would clash. They stay on the
-// volume untouched. Mainnet starts its own files.
-const SEASON: Record<Network, number> = { devnet: 2, mainnet: 1 }
+// History files per network and season. Season 3 on devnet = the CoinGecko tables (7 Dec, 40 fresh tables that count
+// rounds from 1 again), so the season 1-2 files (price rounds) would clash. They stay on the volume untouched.
+// Mainnet starts its own files.
+const SEASON: Record<Network, number> = { devnet: 3, mainnet: 1 }
 const TAG = `${NETWORK}-s${SEASON[NETWORK]}`
 const REVEALS_FILE = path.join(DATA_DIR, `reveals.${TAG}.jsonl`)
 const handles = new HandleStore(path.join(DATA_DIR, 'handles.json'))
@@ -51,7 +54,27 @@ console.log(`history: ${history.dataset().rounds.length} rounds (${imported} new
 
 // ------------------------------------------------------------------ the live state
 
-let state: LiveState = { network: NETWORK, now: 0, rounds: [], prices: {}, reveals: [], profiles: {}, handles: {} }
+let state: LiveState = { network: NETWORK, now: 0, rounds: [], markets: null, reveals: [], profiles: {}, handles: {} }
+
+// the keeper's live CoinGecko numbers, every 30 s; after 3 failed reads in a row the page shows none (not stale ones)
+const KEEPER_URL = (process.env.KEEPER_URL || 'https://keeper-production-30228dc7.up.railway.app').replace(/\/$/, '')
+const poolNames = new PoolNames()
+let markets: LiveState['markets'] = null
+let keeperMisses = 0
+async function pullMarkets() {
+  try {
+    const r = await fetch(`${KEEPER_URL}/markets`, { signal: AbortSignal.timeout(10_000) })
+    const m = r.ok ? parseKeeperMarkets(await r.json(), poolNames) : null
+    if (!m) throw new Error(`keeper /markets ${r.status}`)
+    markets = m
+    keeperMisses = 0
+  } catch (e: any) {
+    if (++keeperMisses >= 3) markets = null
+    if (keeperMisses % 10 === 1) console.error(`keeper numbers: ${`${e?.message ?? e}`.slice(0, 120)}`)
+  }
+}
+setInterval(() => void pullMarkets(), 30_000)
+void pullMarkets()
 const revealed = new Set<string>()
 let reveals: RevealView[] = []
 // history survives restarts
@@ -98,16 +121,17 @@ async function refreshProfiles(rounds: RoundView[]) {
 let failures = 0
 async function tick() {
   try {
-    const addrs = [...SLOT_IDS.map(slotPda), ...MARKETS.map((m) => m.feed)]
-    const infos = await tee.getMultipleAccountsInfo(addrs, 'confirmed')
+    // 40 tables: two reads (100 accounts max per read is plenty, but a smaller answer comes back faster)
     const rounds: RoundView[] = []
-    SLOT_IDS.forEach((s, i) => { const info = infos[i]; if (info?.data.length) rounds.push(decodeRound(s, info.data)) })
-    const prices: LiveState['prices'] = {}
-    MARKETS.forEach((m, k) => { const info = infos[SLOT_IDS.length + k]; prices[m.id] = decodeFeed(m.feed, info?.owner, info?.data) })
+    for (let i = 0; i < SLOT_IDS.length; i += 20) {
+      const ids = SLOT_IDS.slice(i, i + 20)
+      const infos = await tee.getMultipleAccountsInfo(ids.map(slotPda), 'confirmed')
+      ids.forEach((s, k) => { const info = infos[k]; if (info?.data.length) rounds.push(decodeRound(s, info.data)) })
+    }
     for (const r of rounds) if (r.status === 'settled' || (r.status === 'free' && r.result !== 0)) await captureReveal(r).catch(() => {})
     await refreshProfiles(rounds).catch(() => {})
     const perMarket = MARKETS.map((m) => reveals.filter((x) => x.market === m.id).slice(-6)).flat()
-    publish({ network: NETWORK, now: Math.floor(Date.now() / 1000), rounds, prices, reveals: perMarket.sort((a, b) => b.settledAt - a.settledAt), profiles, handles: handles.all() })
+    publish({ network: NETWORK, now: Math.floor(Date.now() / 1000), rounds, markets, reveals: perMarket.sort((a, b) => b.settledAt - a.settledAt), profiles, handles: handles.all() })
     failures = 0
   } catch (e: any) {
     if (++failures % 10 === 1) console.error(`read failed (${failures}): ${`${e?.message ?? e}`.slice(0, 160)}`)
@@ -189,6 +213,20 @@ http.createServer(guard((req, res) => {
     if (!limiter.allow(ip)) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' }); return res.end(JSON.stringify({ error: 'Too many requests. Wait a minute.' })) }
     const r = stats.handle(url)!
     return send(req, res, r.status, { 'content-type': r.type, 'cache-control': r.status === 200 ? 'public, max-age=30' : 'no-store', 'access-control-allow-origin': '*' }, r.body)
+  }
+  if (url.pathname.startsWith('/proof/')) {
+    const p = proofPath(url.pathname)
+    if (!p || !statsRate.allow(ip)) { res.writeHead(p ? 429 : 404, { 'content-type': 'text/plain' }); return res.end(p ? 'too many requests' : 'not found') }
+    fetch(`${KEEPER_URL}${p}`, { signal: AbortSignal.timeout(15_000) })
+      .then(async (r) => {
+        if (!r.ok) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found') }
+        const body = Buffer.from(await r.arrayBuffer())
+        // sealed files never change (the name is their fingerprint)
+        res.writeHead(200, { 'content-type': 'application/gzip', 'content-disposition': `attachment; filename="${p.split('/').slice(2).join('-')}"`, 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*' })
+        res.end(body)
+      })
+      .catch(() => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end('keeper unreachable') })
+    return
   }
   if (url.pathname === '/robots.txt') return send(req, res, 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' }, robotsTxt(String(req.headers.host ?? '')))
   if (url.pathname === '/sitemap.xml') return send(req, res, 200, { 'content-type': 'application/xml', 'cache-control': 'public, max-age=900' }, sitemapXml(String(req.headers.host ?? ''), history))

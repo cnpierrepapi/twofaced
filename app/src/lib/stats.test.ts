@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RevealView } from './game.ts'
 import { FLOORS, forCurrency, leaderboards, marketStats, playerStats, ratings, rowsOf, wilson, type Dataset } from './stats.ts'
+import { emptyFacts } from './markets.ts'
 
 const UP = 1, DOWN = 2, VOID = 3
 type P = [wallet: string, call: number, real: number, amount: number, payout: number]
@@ -16,7 +17,7 @@ function round(result: number, players: P[], challenges: C[] = [], extra: Partia
   const realUp = players.filter((p) => p[2] === UP).reduce((s, p) => s + p[3], 0)
   const total = players.reduce((s, p) => s + p[3], 0)
   return {
-    slotId: 0, market: 0, round: clock, result, lockPrice: 100, closePrice: result === UP ? 101 : result === DOWN ? 99 : 100,
+    slotId: 0, market: 0, round: clock, result, facts: { ...emptyFacts(), line: 100, closeA: result === UP ? 101 : 99, voidReason: result === VOID ? 1 : 0 },
     visibleUp: visUp, visibleDown: total - visUp, realUp, realDown: total - realUp, fee: 0, settledAt: clock,
     players: players.map(([wallet, call, realSide, amount, payout], i) => {
       const mine = challenges.filter((c) => c[0] === i)

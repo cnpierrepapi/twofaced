@@ -27,6 +27,8 @@
 .sp-hero h2 { margin: 0; font-family: 'Anton', sans-serif; font-weight: 400; font-size: clamp(34px, 4.6vw, 64px); line-height: .98; letter-spacing: -.3px; text-transform: uppercase; max-width: 22ch; }
 .sp.round .sp-hero h2 { max-width: 22ch; font-size: clamp(30px, 3.8vw, 52px); }
 .sp.player .sp-hero h2 { max-width: none; }
+.sp-settled { margin: 12px 0 0; font-size: 18px; line-height: 1.4; max-width: 680px; }
+.sp-settled .proof a { color: var(--gold); }
 .sp-sub { margin: 12px 0 0; color: var(--dim); font-size: 16px; line-height: 1.45; max-width: 620px; }
 .sp-sub b { color: var(--ink); }
 

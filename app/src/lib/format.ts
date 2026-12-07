@@ -4,11 +4,6 @@ export function money(v: number, cents = true) {
   return `$${v.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`
 }
 
-export function price(v: number | null | undefined, decimals: number) {
-  if (v == null) return '--'
-  return v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-}
-
 export function clock(seconds: number) {
   const s = Math.max(0, Math.floor(seconds))
   const m = Math.floor(s / 60)

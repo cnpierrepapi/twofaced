@@ -42,11 +42,11 @@ export function Guide({ onClose }: { onClose: () => void }) {
               <button ref={closeBtn} className="x" aria-label="Close" onClick={close}>×</button>
             </header>
             <ol className="steps">
-              <li><b>Pick where your money really goes.</b> UP or DOWN. Nobody sees it until the reveal.</li>
+              <li><b>Pick where your money really goes.</b> OVER or UNDER, HOLDS or FALLS, memes or AI. Nobody sees it until the reveal.</li>
               <li><b>Pick what you tell the table.</b> Same side if you're playing it straight. The other side if you're bluffing. Everyone sees this one.</li>
               <li><b>Pick how much.</b> Any amount, no cap. SOL tables pay in SOL, USDC tables in USDC.</li>
               <li><b>Read the table.</b> Once your bet is in you get 3 call-outs. Hit LIAR or HONEST on anyone's call.</li>
-              <li><b>The reveal.</b> The price locks, the round runs, then every real bet comes out. Winners split the pot.</li>
+              <li><b>The reveal.</b> Betting closes, the count runs, CoinGecko's numbers come in. Then every real bet comes out. Winners split the pot.</li>
             </ol>
             <p className="stakes">Read someone right and you take a cut of their winnings. Read them wrong and they take a cut of yours. Only winnings move, never stakes.</p>
             <div className="faq">
@@ -62,7 +62,12 @@ export function Guide({ onClose }: { onClose: () => void }) {
               </details>
               <details>
                 <summary>Why did I get my money back?</summary>
-                <p>If nobody had money on the winning side, there's nobody to pay, so everyone gets their bet back. Same if the price closes exactly where it locked.</p>
+                <p>If nobody had money on the winning side, there's nobody to pay, so everyone gets their bet back. Same if the race ends dead even, or the numbers come in late.</p>
+              </details>
+              <details>
+                <summary>Where do the numbers come from?</summary>
+                <p>CoinGecko. Our keeper reads it at fixed times and saves the exact answer it got. That file's fingerprint goes on chain with the round.</p>
+                <p>Every result has a "check it" link to the saved file. Count it yourself if you don't trust us. That's the point.</p>
               </details>
               <details>
                 <summary>What are "honest 7 of 9" and "reads 3/5"?</summary>
@@ -70,7 +75,8 @@ export function Guide({ onClose }: { onClose: () => void }) {
               </details>
               <details>
                 <summary>How long is a round, and what's the fee?</summary>
-                <p>Betting runs 15 minutes, then the price locks and the round runs another 30. A new round opens every 15 minutes on each market.</p>
+                <p>Each market runs on its own clock. Crown every 5 minutes, Births 15 min every 15, the race every 30, Births next hour and the $100 club every hour.</p>
+                <p>Betting stays open that long. Then betting closes and the thing you bet on gets counted.</p>
                 <p>The house takes 3% of the pot, and never more than the losing side put in.</p>
               </details>
             </div>

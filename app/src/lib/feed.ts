@@ -11,7 +11,8 @@ export interface Patch {
   rounds?: RoundView[]
   /** Slot ids no longer in the state. */
   gone?: number[]
-  prices?: LiveState['prices']
+  /** the keeper's live CoinGecko numbers, whole, when they change (null = can't reach the keeper) */
+  markets?: LiveState['markets']
   /** New reveals, plus the full order of reveal keys ("slot:round"). */
   reveals?: { add: RevealView[]; order: string[] }
   profiles?: { set: LiveState['profiles']; drop: string[] }
@@ -31,7 +32,7 @@ function mapDiff<T>(a: Record<string, T>, b: Record<string, T>) {
 export function diffState(prev: LiveState | null, next: LiveState): Patch {
   if (!prev) {
     return {
-      full: true, network: next.network, now: next.now, rounds: next.rounds, prices: next.prices,
+      full: true, network: next.network, now: next.now, rounds: next.rounds, markets: next.markets,
       reveals: { add: next.reveals, order: next.reveals.map(revealKey) },
       profiles: { set: next.profiles, drop: [] }, handles: { set: next.handles, drop: [] },
     }
@@ -44,7 +45,7 @@ export function diffState(prev: LiveState | null, next: LiveState): Patch {
   const ids = new Set(next.rounds.map((r) => r.slotId))
   const gone = prev.rounds.filter((r) => !ids.has(r.slotId)).map((r) => r.slotId)
   if (gone.length) p.gone = gone
-  if (!same(prev.prices, next.prices)) p.prices = next.prices
+  if (!same(prev.markets, next.markets)) p.markets = next.markets
   const oldKeys = prev.reveals.map(revealKey)
   const order = next.reveals.map(revealKey)
   if (!same(oldKeys, order)) {
@@ -61,7 +62,7 @@ export function diffState(prev: LiveState | null, next: LiveState): Patch {
 export function applyPatch(prev: LiveState | null, patch: Patch): LiveState {
   const p: Patch = structuredClone(patch)
   const base: LiveState = p.full || !prev
-    ? { network: p.network ?? 'devnet', now: p.now, rounds: [], prices: {}, reveals: [], profiles: {}, handles: {} }
+    ? { network: p.network ?? 'devnet', now: p.now, rounds: [], markets: null, reveals: [], profiles: {}, handles: {} }
     : prev
   const byId = new Map(base.rounds.map((r) => [r.slotId, r]))
   for (const r of p.rounds ?? []) byId.set(r.slotId, r)
@@ -81,7 +82,7 @@ export function applyPatch(prev: LiveState | null, patch: Patch): LiveState {
     network: p.network ?? base.network,
     now: p.now,
     rounds: [...byId.values()].sort((a, b) => a.slotId - b.slotId),
-    prices: p.prices ?? base.prices,
+    markets: p.markets !== undefined ? p.markets : base.markets,
     reveals,
     profiles: merge(base.profiles, p.profiles),
     handles: merge(base.handles, p.handles),

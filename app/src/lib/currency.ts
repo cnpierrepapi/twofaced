@@ -1,12 +1,14 @@
-// Table sets and currencies (5 Dec, PLAN 13). Pure, no Solana imports (the landing can use it).
-//   slot_id = set * 12 + market * 4 + index    set 1 = SOL tables (12-23), set 2 = USDC tables (24-35, test-USDC on devnet)
-// Set 0 (0-11) is retired (stale escrow copies on the devnet rollup after the 5 Dec reset). Mirrors keeper/src/keeper/lanes.ts.
+// Table sets and currencies (7 Dec, PLAN 14). Pure, no Solana imports (the landing can use it).
+//   slot_id = set * 20 + market * 4 + index    set 0 = SOL tables (0-19), set 1 = USDC tables (20-39, test-USDC on devnet)
+// The CoinGecko tables live at fresh "table" addresses. Mirrors keeper/src/keeper/lanes.ts (currency.test.ts checks).
 
 export type Currency = 'SOL' | 'USDC'
 export const CURRENCIES: Currency[] = ['SOL', 'USDC']
 export const SLOTS_PER_MARKET = 4
-export const SLOTS_PER_SET = 12
-export const SLOT_IDS = [1, 2].flatMap((set) => Array.from({ length: SLOTS_PER_SET }, (_, i) => set * SLOTS_PER_SET + i))
+export const MARKET_COUNT = 5
+export const SLOTS_PER_SET = SLOTS_PER_MARKET * MARKET_COUNT
+const SET_CURRENCY: Currency[] = ['SOL', 'USDC']
+export const SLOT_IDS = [0, 1].flatMap((set) => Array.from({ length: SLOTS_PER_SET }, (_, i) => set * SLOTS_PER_SET + i))
 export const NATIVE_MINT = 'So11111111111111111111111111111111111111112'
 export const DECIMALS: Record<Currency, number> = { SOL: 9, USDC: 6 }
 /** Stake tokens per network: wrapped SOL everywhere; USDC is our test-USDC on devnet, Circle's USDC on mainnet. */
@@ -17,7 +19,8 @@ export const MINTS: Record<'devnet' | 'mainnet', Record<Currency, string>> = {
 
 export const setOf = (slotId: number) => Math.floor(slotId / SLOTS_PER_SET)
 export const laneOf = (slotId: number) => Math.floor(slotId / SLOTS_PER_MARKET)
-export const currencyOfSlot = (slotId: number): Currency => (setOf(slotId) === 1 ? 'SOL' : 'USDC')
+export const marketOfSlot = (slotId: number) => laneOf(slotId) % MARKET_COUNT
+export const currencyOfSlot = (slotId: number): Currency => SET_CURRENCY[setOf(slotId)] ?? 'USDC'
 export const currencyOfMint = (mint: string): Currency => (mint === NATIVE_MINT ? 'SOL' : 'USDC')
 
 /** ?c=sol / ?c=usdc in links. SOL is the main currency (his call 5 Dec). */

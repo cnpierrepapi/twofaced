@@ -5,6 +5,7 @@ import { BorshAccountsCoder } from '@anchor-lang/core'
 import idl from '../twofaced.idl.json'
 import type { ProfileView } from './record.ts'
 import { DECIMALS, SLOT_IDS as ALL_SLOTS, currencyOfMint, type Currency } from './currency.ts'
+import type { Facts, MarketsLive } from './markets.ts'
 
 export const IDL = idl as any
 export const PROGRAM_ID = new PublicKey(IDL.address)
@@ -24,17 +25,10 @@ export const BROWSER_RPC: Record<Network, string> = {
   mainnet: 'https://api.mainnet-beta.solana.com',
 }
 export const TEE_VALIDATOR = new PublicKey('MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo')
-export const ORACLE_PROGRAM = new PublicKey('PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd')
 
-export const SLOTS_PER_MARKET = 4
-export const MARKETS = [
-  { id: 0, name: 'SOL', feed: new PublicKey('ENYwebBThHzmzwPLAQvCucUTsjyfBSZdD9ViXksS4jPu'), decimals: 2 },
-  { id: 1, name: 'BTC', feed: new PublicKey('71wtTRDY8Gxgw56bXFt2oc6qeAbTxzStdNiC425Z51sr'), decimals: 0 },
-  { id: 2, name: 'WIF', feed: new PublicKey('Cy6KSY9DCcJ5HiKL3H4ir6XiSC1PczCCJj7LEe9Y8A7x'), decimals: 4 },
-] as const
-/** 24 tables: 0-11 USDC (test-USDC on devnet), 12-23 SOL (currency.ts). */
+/** The five CoinGecko markets (markets.ts); 40 tables: 0-19 SOL, 20-39 USDC (currency.ts). */
+export { MARKETS, type MarketInfo } from './markets.ts'
 export const SLOT_IDS = ALL_SLOTS
-export const PRICE_EXPONENT = -8
 export const USDC_DECIMALS = 6
 export type { Currency } from './currency.ts'
 export { SIDE_UP, SIDE_DOWN, RESULT } from './consts.ts'
@@ -42,7 +36,8 @@ export { SIDE_UP, SIDE_DOWN, RESULT } from './consts.ts'
 const u16 = (v: number) => { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b }
 const pda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, PROGRAM_ID)[0]
 export const configPda = pda([Buffer.from('config')])
-export const slotPda = (slotId: number) => pda([Buffer.from('slot'), u16(slotId)])
+/** Seed "table" since the CoinGecko markets (7 Dec): fresh addresses, nothing shared with the old price tables. */
+export const slotPda = (slotId: number) => pda([Buffer.from('table'), u16(slotId)])
 export const poolPda = (slotId: number) => pda([Buffer.from('pool'), slotPda(slotId).toBuffer()])
 export const betPda = (slotId: number, player: PublicKey) => pda([Buffer.from('bet'), slotPda(slotId).toBuffer(), player.toBuffer()])
 /** Seed "player" since 5 Dec (profiles gained a SOL P&L field). */
@@ -63,8 +58,8 @@ export interface RoundView {
   openTs: number
   lockTs: number
   closeTs: number
-  lockPrice: number | null // the market price, in dollars
-  closePrice: number | null
+  /** what the keeper reported on the round (line, pool, category caps, fingerprints, refund reason) */
+  facts: Facts
   visibleUp: number // money on the bar, in the table's currency
   visibleDown: number
   players: PlayerView[]
@@ -80,8 +75,7 @@ export interface RevealView {
   currency?: Currency
   round: number
   result: number
-  lockPrice: number | null
-  closePrice: number | null
+  facts: Facts
   visibleUp: number
   visibleDown: number
   realUp: number
@@ -90,12 +84,12 @@ export interface RevealView {
   settledAt: number
   players: (PlayerView & { realSide: number; amount: number; payout: number; profit: number; challengeRight: boolean[]; challengeMoved: number[] })[]
 }
-export interface PriceView { price: number; publishTs: number }
 export interface LiveState {
   network: Network
   now: number
   rounds: RoundView[]
-  prices: Record<number, PriceView | null>
+  /** the keeper's live CoinGecko numbers (null when it can't be reached) */
+  markets: MarketsLive | null
   reveals: RevealView[] // newest first, a few per market
   /** Public track records of everyone at an open or running table, by wallet (refreshed every ~30 s). */
   profiles: Record<string, ProfileView>
@@ -105,7 +99,20 @@ export interface LiveState {
 
 const n = (x: any) => Number(x.toString())
 const units = (x: any, c: Currency) => n(x) / 10 ** DECIMALS[c]
-const px = (x: any) => (n(x) === 0 ? null : n(x) * 10 ** PRICE_EXPONENT)
+const DEFAULT_KEY = PublicKey.default.toBase58()
+const hex = (b: number[] | Uint8Array) => { const h = Buffer.from(b).toString('hex'); return /^0+$/.test(h) ? null : h }
+
+/** The keeper's reports on a table, as plain numbers and strings. */
+function factsOf(raw: any): Facts {
+  const subject = (raw.subject as PublicKey).toBase58()
+  return {
+    line: n(raw.line), subject: subject === DEFAULT_KEY ? null : subject,
+    lockA: n(raw.lock_a), lockB: n(raw.lock_b), closeA: n(raw.close_a), closeB: n(raw.close_b),
+    closeTop: (raw.close_top as PublicKey[]).slice(0, raw.close_top_count).map((k) => k.toBase58()),
+    hashes: { open: hex(raw.open_hash), lock: hex(raw.lock_hash), close: hex(raw.close_hash) },
+    voidReason: raw.void_reason,
+  }
+}
 
 export function decodeRound(slotId: number, data: Buffer | Uint8Array): RoundView {
   const raw: any = coder.decode('RoundSlot', Buffer.from(data))
@@ -121,8 +128,7 @@ export function decodeRound(slotId: number, data: Buffer | Uint8Array): RoundVie
     openTs: n(raw.open_ts),
     lockTs: n(raw.lock_ts),
     closeTs: n(raw.close_ts),
-    lockPrice: px(raw.lock_price),
-    closePrice: px(raw.close_price),
+    facts: factsOf(raw),
     visibleUp: usd(raw.visible_up),
     visibleDown: usd(raw.visible_down),
     players: (raw.roster as any[]).slice(0, count).map((e) => ({
@@ -143,7 +149,7 @@ export function decodeReveal(round: RoundView, poolData: Buffer | Uint8Array, se
   const usd = (x: any) => units(x, round.currency)
   return {
     slotId: round.slotId, market: round.market, currency: round.currency, round: round.round, result: round.result,
-    lockPrice: round.lockPrice, closePrice: round.closePrice, visibleUp: round.visibleUp, visibleDown: round.visibleDown,
+    facts: round.facts, visibleUp: round.visibleUp, visibleDown: round.visibleDown,
     realUp: round.realUp, realDown: round.realDown, fee: round.fee, settledAt,
     players: round.players.map((p, i) => ({
       ...p,
@@ -165,14 +171,4 @@ export function decodeProfile(data: Buffer | Uint8Array): ProfileView & { player
     rounds: raw.rounds, trueCalls: raw.true_calls, bluffs: raw.bluffs, bluffsWon: raw.bluffs_won,
     reads: raw.reads, rightReads: raw.right_reads, netPnl: n(raw.net_pnl) / 10 ** USDC_DECIMALS, netPnlSol: n(raw.net_pnl_sol) / 10 ** DECIMALS.SOL,
   }
-}
-
-/** Oracle feed by offset, the same checks as the program (owner, layout, own address, positive price). */
-export function decodeFeed(address: PublicKey, owner: PublicKey | undefined, data: Buffer | Uint8Array | undefined): PriceView | null {
-  if (!owner || !data || !owner.equals(ORACLE_PROGRAM) || data.length < 101 || data[40] !== 1) return null
-  const b = Buffer.from(data)
-  if (!b.subarray(41, 73).equals(address.toBuffer())) return null
-  const raw = Number(b.readBigInt64LE(73))
-  if (raw <= 0) return null
-  return { price: raw * 10 ** PRICE_EXPONENT, publishTs: Number(b.readBigInt64LE(93)) }
 }

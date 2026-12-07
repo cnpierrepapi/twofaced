@@ -5,7 +5,9 @@ import './stats.css'
 import { MARKETS, type RevealView } from './lib/game'
 import { MARKET_NAMES } from './lib/consts'
 import { aliasFor } from './lib/names'
-import { price, short } from './lib/format'
+import { short } from './lib/format'
+import { settledText, sideWord, voidText } from './lib/markets'
+import { ProofLinks } from './Market'
 import { CURRENCIES, amount, type Currency } from './lib/currency'
 import { useCurrency } from './lib/useCurrency'
 import type { Baseline, Boards, Edge, MarketStats, PlayerStats, Rate, Rating } from './lib/stats'
@@ -262,7 +264,7 @@ interface PlayerData {
   currency: Currency
   recent: { key: string; settledAt: number; market: number; currency?: Currency; result: number; call: number; realSide: number; amount: number; payout: number; profit: number; face: 'honest' | 'bluff'; won: boolean }[]
 }
-const side = (s: number) => (s === 1 ? 'UP' : s === 2 ? 'DOWN' : '?')
+const side = (s: number, market: number) => sideWord(market, s)
 
 const PLAYER_WINDOWS: { id: Win; label: string }[] = [{ id: '24h', label: 'Last 24h' }, { id: 'all', label: 'All time' }]
 
@@ -341,7 +343,7 @@ function PlayerBody({ d, win }: { d: PlayerData; win: Win }) {
             <li key={r.key}>
               <Link to={{ page: 'round', slot, round }} className="rr">
                 <span className="mono dim">{MARKET_NAMES[r.market]} #{round}</span>
-                <span>said <b>{side(r.call)}</b>, bet <b>{side(r.realSide)}</b></span>
+                <span>said <b>{side(r.call, r.market)}</b>, bet <b>{side(r.realSide, r.market)}</b></span>
                 <span className={`sp-tag ${r.face === 'bluff' ? 'b' : 'h'}`}>{r.face === 'bluff' ? 'BLUFF' : 'HONEST'}</span>
                 <span className={`mono ${r.profit > 0 ? 'up' : r.profit < 0 ? 'down' : 'dim'}`}>{r.profit === 0 ? 'even' : signed(r.profit, r.currency ?? 'USDC')}</span>
               </Link>
@@ -366,14 +368,14 @@ export function RoundPage({ slot, round }: { slot: number; round: number }) {
   )
 }
 
-function SplitBar({ label, up, down, cur }: { label: string; up: number; down: number; cur: Currency }) {
+function SplitBar({ label, up, down, cur, sides }: { label: string; up: number; down: number; cur: Currency; sides: readonly [string, string] }) {
   const total = up + down || 1
   return (
     <div className="split">
       <span className="split-label">{label}</span>
-      <div className="split-bar" role="img" aria-label={`${label}: UP ${amount(up, cur, { short: true })}, DOWN ${amount(down, cur, { short: true })}`}>
-        <span className="u" style={{ width: `${(up / total) * 100}%` }}>{up / total >= 0.12 && <>UP {pct(up / total)}</>}</span>
-        <span className="d" style={{ width: `${(down / total) * 100}%` }}>{down / total >= 0.12 && <>DOWN {pct(down / total)}</>}</span>
+      <div className="split-bar" role="img" aria-label={`${label}: ${sides[0]} ${amount(up, cur, { short: true })}, ${sides[1]} ${amount(down, cur, { short: true })}`}>
+        <span className="u" style={{ width: `${(up / total) * 100}%` }}>{up / total >= 0.12 && <>{sides[0]} {pct(up / total)}</>}</span>
+        <span className="d" style={{ width: `${(down / total) * 100}%` }}>{down / total >= 0.12 && <>{sides[1]} {pct(down / total)}</>}</span>
       </div>
     </div>
   )
@@ -392,7 +394,8 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
         <div className="grow">
           <p className="sp-kicker">{m.name} · {cur} table · round {v.round} · settled {when.toISOString().slice(11, 16)} UTC {when.toISOString().slice(0, 10)}</p>
           <h2>{roundHeadline(v)}</h2>
-          <p className="sp-sub mono">{price(v.lockPrice, m.decimals)} → {price(v.closePrice, m.decimals)} · {v.players.length} players · {bluffs} bluffing · pot {amount(v.realUp + v.realDown, cur, { short: true })}</p>
+          <p className="sp-settled">{v.result === 1 || v.result === 2 ? settledText(v.market, v.facts, {}) : voidText(v.facts, v.players.length)} <ProofLinks market={v.market} facts={v.facts} /></p>
+          <p className="sp-sub mono">{v.players.length} players · {bluffs} bluffing · pot {amount(v.realUp + v.realDown, cur, { short: true })}</p>
         </div>
         <div className="sp-gap">
           <b className="mono">{Math.round(gap * 100)}<small>pts</small></b>
@@ -401,8 +404,8 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
         <Share />
       </div>
       <div className="splits">
-        <SplitBar label="What the table said" up={v.visibleUp} down={v.visibleDown} cur={cur} />
-        <SplitBar label="Where the money really was" up={v.realUp} down={v.realDown} cur={cur} />
+        <SplitBar label="What the table said" up={v.visibleUp} down={v.visibleDown} cur={cur} sides={m.sides} />
+        <SplitBar label="Where the money really was" up={v.realUp} down={v.realDown} cur={cur} sides={m.sides} />
       </div>
 
       {callouts.length > 0 && (
@@ -425,8 +428,8 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
               return (
                 <tr key={p.wallet} className={bluff ? 'is-bluff' : ''}>
                   <td><span className="seat-who"><Mask wallet={p.wallet} size={22} exposed={bluff} /><Link to={{ page: 'player', wallet: p.wallet }}>{names[i]}</Link>{bluff && <span className="sp-tag b">BLUFF</span>}</span></td>
-                  <td className={p.call === 1 ? 'up' : 'down'}>{side(p.call)}</td>
-                  <td className={p.realSide === 1 ? 'up' : 'down'}>{side(p.realSide)}</td>
+                  <td className={p.call === 1 ? 'up' : 'down'}>{side(p.call, v.market)}</td>
+                  <td className={p.realSide === 1 ? 'up' : 'down'}>{side(p.realSide, v.market)}</td>
                   <td className="num mono">{amount(p.amount, cur)}</td>
                   <td className={`num mono ${p.profit > 0 ? 'up' : p.profit < 0 ? 'dim' : ''}`}>{amount(p.payout, cur)}</td>
                 </tr>

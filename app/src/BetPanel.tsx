@@ -8,14 +8,15 @@ const CHIPS: Record<Currency, number[]> = { USDC: [5, 10, 25, 100], SOL: [0.01, 
 const LockIcon = () => (
   <svg width="10" height="11" viewBox="0 0 10 11" aria-hidden><rect x="1" y="5" width="8" height="6" rx="1" fill="currentColor" /><path d="M3 5V3.5a2 2 0 0 1 4 0V5" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>
 )
-const name = (s: number | null) => (s === SIDE_UP ? 'UP' : s === SIDE_DOWN ? 'DOWN' : '')
+type Sides = readonly [string, string]
+const nameOf = (sides: Sides) => (s: number | null) => (s === SIDE_UP ? sides[0] : s === SIDE_DOWN ? sides[1] : '')
 
-function SidePick({ value, onPick, label }: { value: number | null; onPick: (s: number) => void; label: string }) {
+function SidePick({ value, onPick, label, sides }: { value: number | null; onPick: (s: number) => void; label: string; sides: Sides }) {
   return (
     <div className="pick" role="radiogroup" aria-label={label}>
       {[SIDE_UP, SIDE_DOWN].map((s) => (
         <button key={s} role="radio" aria-checked={value === s} className={`sidebtn ${s === SIDE_UP ? 'up' : 'down'} ${value === s ? 'on' : ''}`} onClick={() => onPick(s)}>
-          {s === SIDE_UP ? '▲ UP' : '▼ DOWN'}
+          {s === SIDE_UP ? `▲ ${sides[0]}` : `▼ ${sides[1]}`}
         </button>
       ))}
     </div>
@@ -26,11 +27,12 @@ function SidePick({ value, onPick, label }: { value: number | null; onPick: (s: 
  * Place your bluff, in order: 1 real side (hidden), 2 public call, 3 amount, 4 place.
  * Each step opens once the one before it is done. Call-outs open after the bet is in.
  */
-export function BetPanel({ player, bettingOpen, limits, currency, onClose, onPlace }: {
-  player: Player; bettingOpen: boolean; limits: { min: number; max: number }; currency: Currency; onClose: () => void
+export function BetPanel({ player, bettingOpen, limits, currency, sides, onClose, onPlace }: {
+  player: Player; bettingOpen: boolean; limits: { min: number; max: number }; currency: Currency; sides: Sides; onClose: () => void
   onPlace: (d: { call: number; real: number; text: string }) => void
 }) {
   const [d, setD] = useState<BetDraft>({ real: null, call: null, amount: null })
+  const name = nameOf(sides)
   // the amount exactly as typed (or the chip), so tiny amounts like 0.000000001 SOL go out exact
   const [text, setText] = useState('')
   const f0 = betFlow(d, { limits, wallet: !!player.address, bettingOpen, alreadyBet: false, currency })
@@ -47,11 +49,11 @@ export function BetPanel({ player, bettingOpen, limits, currency, onClose, onPla
     <div className="betpanel">
       <div className={cls(1)}>
         <div className="step-head"><span className="n">1</span><b>Where your money really goes</b><span className="lock" title="Only you can see this"><LockIcon /> hidden</span></div>
-        <SidePick label="Real side" value={d.real} onPick={(real) => setD({ ...d, real })} />
+        <SidePick label="Real side" sides={sides} value={d.real} onPick={(real) => setD({ ...d, real })} />
       </div>
       <div className={cls(2)} aria-disabled={step < 2}>
         <div className="step-head"><span className="n">2</span><b>What you tell the table</b><span className="lock open">public</span></div>
-        {step >= 2 && <SidePick label="Your call" value={d.call} onPick={(call) => setD({ ...d, call })} />}
+        {step >= 2 && <SidePick label="Your call" sides={sides} value={d.call} onPick={(call) => setD({ ...d, call })} />}
         {f.bluff != null && <p className={`verdict ${f.bluff ? 'v-bluff' : 'v-straight'}`}>{f.bluff ? `Bluffing: you'll say ${name(d.call)}, your money's on ${name(d.real)}.` : `Playing it straight: ${name(d.call)} both ways.`}</p>}
       </div>
       <div className={cls(3)} aria-disabled={step < 3}>

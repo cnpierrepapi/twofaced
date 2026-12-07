@@ -23,7 +23,7 @@ function csv(rows: Record<string, unknown>[], columns: string[]): string {
   return [columns.join(','), ...rows.map((r) => columns.map((c) => cell(r[c])).join(','))].join('\n') + '\n'
 }
 const COLUMNS = {
-  rounds: ['key', 'slotId', 'market', 'currency', 'round', 'result', 'settledAt', 'lockPrice', 'closePrice', 'visibleUp', 'visibleDown', 'realUp', 'realDown', 'fee', 'players'],
+  rounds: ['key', 'slotId', 'market', 'currency', 'round', 'result', 'settledAt', 'line', 'lockA', 'lockB', 'closeA', 'closeB', 'subject', 'voidReason', 'visibleUp', 'visibleDown', 'realUp', 'realDown', 'fee', 'players'],
   bets: ['key', 'settledAt', 'market', 'currency', 'result', 'seat', 'wallet', 'call', 'realSide', 'amount', 'payout'],
   challenges: ['key', 'settledAt', 'market', 'currency', 'readerSeat', 'idx', 'targetSeat', 'reader', 'target', 'saysLie', 'right', 'moved'],
 } as const

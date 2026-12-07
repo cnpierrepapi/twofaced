@@ -22,12 +22,14 @@ test('the board headline only names a reader whose worst case still beats the ba
   assert.equal(boardHeadline({ name: 'Velvet Fox', lo: 0.04 }), 'Velvet Fox reads this table better than luck.')
 })
 
-test('round headline: who won, and whether the bar told the truth', () => {
+test("round headline: who won in the market's own words, and whether the bar told the truth", () => {
   const base = { market: 0, round: 137, visibleUp: 365, visibleDown: 336, realUp: 247, realDown: 454 }
-  assert.equal(roundHeadline({ ...base, result: 2 }), 'SOL round 137: DOWN won. The bar said UP.')
-  assert.equal(roundHeadline({ ...base, result: 1 }), 'SOL round 137: UP won. The bar got it right.')
-  assert.equal(roundHeadline({ ...base, result: 3 }), 'SOL round 137 was called off. Everyone got their stake back.')
-  assert.equal(roundHeadline({ ...base, visibleUp: 10, visibleDown: 10, result: 1 }), 'SOL round 137: UP won. The bar was split.')
+  assert.equal(roundHeadline({ ...base, result: 2 }), 'Births 1h round 137: UNDER won. The bar said OVER.')
+  assert.equal(roundHeadline({ ...base, result: 1 }), 'Births 1h round 137: OVER won. The bar got it right.')
+  assert.equal(roundHeadline({ ...base, result: 3 }), 'Births 1h round 137 was called off. Everyone got their stake back.')
+  assert.equal(roundHeadline({ ...base, visibleUp: 10, visibleDown: 10, result: 1 }), 'Births 1h round 137: OVER won. The bar was split.')
+  assert.equal(roundHeadline({ ...base, market: 2, result: 2 }), 'Crown round 137: FALLS won. The bar said HOLDS.')
+  assert.equal(roundHeadline({ ...base, market: 4, result: 1, visibleUp: 1, visibleDown: 9 }), 'Race round 137: SOLANA MEME won. The bar said AI AGENTS.')
 })
 
 test('call-out lines say who, what, whether they were right, and what moved', () => {

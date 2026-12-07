@@ -214,8 +214,9 @@ with sync_playwright() as p:
     # place a bluff on the first SOL table that is taking bets, then call someone out
     page.get_by_role("button", name="Place your bluff").first.click()
     panel = page.locator(".betpanel").first
-    panel.get_by_role("radio", name="▲ UP").first.click()
-    panel.get_by_role("radio", name="▼ DOWN").nth(1).click()
+    # every market names its sides (OVER/UNDER, HOLDS/FALLS, ...): real = side 1, public call = side 2 (a bluff)
+    panel.get_by_role("radiogroup", name="Real side").get_by_role("radio").first.click()
+    panel.get_by_role("radiogroup", name="Your call").get_by_role("radio").last.click()
     panel.locator(".chip").first.click()
     chip = panel.locator(".chip").first.inner_text()
     clear_status(page)

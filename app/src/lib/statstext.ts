@@ -1,5 +1,6 @@
 // Sentences for the stats pages (tests in statstext.test.ts). Plain words; small samples are named, not hidden.
 import { MARKET_NAMES, RESULT } from './consts.ts'
+import { sideWord } from './markets.ts'
 import { amount, type Currency } from './currency.ts'
 
 export const pct = (x: number) => `${Math.round(x * 100)}%`
@@ -21,9 +22,9 @@ export function boardHeadline(top: { name: string; lo: number } | null) {
 export function roundHeadline(r: { market: number; round: number; result: number; visibleUp: number; visibleDown: number; realUp: number; realDown: number }) {
   const name = `${MARKET_NAMES[r.market] ?? 'Market'} round ${r.round}`
   if (r.result !== RESULT.UP && r.result !== RESULT.DOWN) return `${name} was called off. Everyone got their stake back.`
-  const won = r.result === RESULT.UP ? 'UP' : 'DOWN'
+  const won = sideWord(r.market, r.result)
   if (r.visibleUp === r.visibleDown) return `${name}: ${won} won. The bar was split.`
-  const bar = r.visibleUp > r.visibleDown ? 'UP' : 'DOWN'
+  const bar = sideWord(r.market, r.visibleUp > r.visibleDown ? RESULT.UP : RESULT.DOWN)
   return `${name}: ${won} won. ${bar === won ? 'The bar got it right.' : `The bar said ${bar}.`}`
 }
 

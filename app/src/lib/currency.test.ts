@@ -1,14 +1,26 @@
-// Table sets (5 Dec, PLAN 13): slots 0-11 = USDC tables (test-USDC on devnet), 12-23 = SOL tables. Mirrors keeper/lanes.ts.
+// Table sets (7 Dec, PLAN 14): slot_id = set * 20 + market * 4 + index. Set 0 = SOL tables (0-19), set 1 = USDC
+// tables (20-39, test-USDC on devnet). Mirrors keeper/src/keeper/lanes.ts (checked against it below).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SLOT_IDS, amount, currencyOfMint, currencyOfSlot, laneOf, parseCurrency, setOf } from './currency.ts'
+import { SLOT_IDS, amount, currencyOfMint, currencyOfSlot, laneOf, marketOfSlot, parseCurrency, setOf } from './currency.ts'
+import * as keeperLanes from '../../../keeper/src/keeper/lanes.ts'
 
-test('24 tables: 12-23 SOL, 24-35 USDC (0-11 retired after the 5 Dec reset), lanes of 4', () => {
-  assert.equal(SLOT_IDS.length, 24)
-  assert.deepEqual([SLOT_IDS[0], SLOT_IDS[23]], [12, 35])
-  assert.deepEqual([0, 12, 23, 24, 35].map(setOf), [0, 1, 1, 2, 2])
-  assert.deepEqual([12, 23, 24, 35].map(laneOf), [3, 5, 6, 8])
-  assert.deepEqual([12, 24, 0].map(currencyOfSlot), ['SOL', 'USDC', 'USDC'])
+test('40 tables: 0-19 SOL, 20-39 USDC, 4 tables per market, 5 markets per set', () => {
+  assert.equal(SLOT_IDS.length, 40)
+  assert.deepEqual([SLOT_IDS[0], SLOT_IDS[39]], [0, 39])
+  assert.deepEqual([0, 19, 20, 39].map(setOf), [0, 0, 1, 1])
+  assert.deepEqual([0, 4, 19, 20, 39].map(laneOf), [0, 1, 4, 5, 9])
+  assert.deepEqual([0, 8, 19, 20, 28, 39].map(marketOfSlot), [0, 2, 4, 0, 2, 4])
+  assert.deepEqual([0, 19, 20, 39].map(currencyOfSlot), ['SOL', 'SOL', 'USDC', 'USDC'])
+})
+
+test('the same numbering as the keeper, table by table', () => {
+  assert.deepEqual(SLOT_IDS, keeperLanes.SLOT_IDS)
+  for (const s of SLOT_IDS) {
+    assert.equal(laneOf(s), keeperLanes.laneOf(s))
+    assert.equal(marketOfSlot(s), keeperLanes.marketOfSlot(s))
+    assert.equal(currencyOfSlot(s), keeperLanes.setCurrency(keeperLanes.setOf(s)))
+  }
 })
 
 test('a mint names its currency: wrapped SOL is SOL, anything else is USDC', () => {

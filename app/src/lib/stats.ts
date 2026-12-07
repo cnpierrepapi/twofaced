@@ -18,7 +18,9 @@ import { RESULT } from './consts.ts'
 
 export interface RoundRow {
   key: string; slotId: number; market: number; currency: Currency; round: number; result: number; settledAt: number
-  lockPrice: number | null; closePrice: number | null; visibleUp: number; visibleDown: number; realUp: number; realDown: number; fee: number; players: number
+  /** what settled it (see markets.ts Facts) */
+  line: number; lockA: number; lockB: number; closeA: number; closeB: number; subject: string | null; voidReason: number
+  visibleUp: number; visibleDown: number; realUp: number; realDown: number; fee: number; players: number
 }
 export interface BetRow { key: string; settledAt: number; market: number; currency: Currency; result: number; seat: number; wallet: string; call: number; realSide: number; amount: number; payout: number }
 export interface ChallengeRow {
@@ -38,7 +40,8 @@ export function rowsOf(r: RevealView): Dataset {
   const base = { key, settledAt: r.settledAt, market: r.market, currency }
   return {
     rounds: [{
-      key, slotId: r.slotId, market: r.market, currency, round: r.round, result: r.result, settledAt: r.settledAt, lockPrice: r.lockPrice, closePrice: r.closePrice,
+      key, slotId: r.slotId, market: r.market, currency, round: r.round, result: r.result, settledAt: r.settledAt,
+      line: r.facts.line, lockA: r.facts.lockA, lockB: r.facts.lockB, closeA: r.facts.closeA, closeB: r.facts.closeB, subject: r.facts.subject, voidReason: r.facts.voidReason,
       visibleUp: r.visibleUp, visibleDown: r.visibleDown, realUp: r.realUp, realDown: r.realDown, fee: r.fee, players: r.players.length,
     }],
     bets: r.players.map((p, seat) => ({ ...base, result: r.result, seat, wallet: p.wallet, call: p.call, realSide: p.realSide, amount: p.amount, payout: p.payout })),
