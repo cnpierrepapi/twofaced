@@ -8,7 +8,13 @@ export const SLOTS_PER_MARKET = 4
 export const MARKET_COUNT = 5
 export const SLOTS_PER_SET = SLOTS_PER_MARKET * MARKET_COUNT
 const SET_CURRENCY: Currency[] = ['SOL', 'USDC']
-export const SLOT_IDS = [0, 1].flatMap((set) => Array.from({ length: SLOTS_PER_SET }, (_, i) => set * SLOTS_PER_SET + i))
+/** Table sets per network: mainnet runs the SOL tables only (his call 7 Dec; USDC tables are on the roadmap). Same rule
+ * as keeper/src/keeper/lanes.ts setsFor. */
+export const setsFor = (network?: string) => (network === 'mainnet' ? [0] : [0, 1])
+export const slotIdsFor = (network?: string) => setsFor(network).flatMap((set) => Array.from({ length: SLOTS_PER_SET }, (_, i) => set * SLOTS_PER_SET + i))
+export const currenciesFor = (network?: string): Currency[] => setsFor(network).map((set) => CURRENCIES[set])
+/** Every table on devnet (both sets). */
+export const SLOT_IDS = slotIdsFor('devnet')
 export const NATIVE_MINT = 'So11111111111111111111111111111111111111112'
 export const DECIMALS: Record<Currency, number> = { SOL: 9, USDC: 6 }
 /** Stake tokens per network: wrapped SOL everywhere; USDC is our test-USDC on devnet, Circle's USDC on mainnet. */

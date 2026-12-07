@@ -1,0 +1,207 @@
+{
+  "network": "mainnet",
+  "program": "4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p",
+  "config": "ErYZS3gAcco7JuHNtQdcDtfcurxXnqBKHRJ6BLoM3zyN",
+  "usdcMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "solMint": "So11111111111111111111111111111111111111112",
+  "keeper": "3HLTMPUL6qBbmFCqetzFny46gcHMBS3wtadYAU5UBhsT",
+  "treasury": "FbUmSPv142PNNiQMR1MfN2PokDs1JcC92e17WwjFnLEL",
+  "teeValidator": "MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo",
+  "markets": [
+    {
+      "id": 0,
+      "name": "Births next hour",
+      "key": "births_1h",
+      "slots": [
+        {
+          "slotId": 0,
+          "table": "Births 1h/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "GxttQkxsN5E8SAqnJpp45d6h2K83AXRUCtjpmGh6YnRZ",
+          "pool": "Cxgq4bmCcm2XyTBSDjurdyL6ZJ7jzmyok8wT8mJL2fDA",
+          "escrow": "Be1cqPCTQiLZmU6SbcuPKoRxcQutmfyVGApC1T3Vf3cj"
+        },
+        {
+          "slotId": 1,
+          "table": "Births 1h/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "EwfSu45mBaPJhMqNUWCkiK8K3YrtiGTKgW1VaFL9hz3C",
+          "pool": "Bx2LVXaHLoq8ko3zSRu9SFeBGKq5Atqq3DDCDiuLYi1w",
+          "escrow": "9h7igeWVuRZHnCYbiqZsYpecEXDyJsZxdqMP6vhtb8V9"
+        },
+        {
+          "slotId": 2,
+          "table": "Births 1h/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "Bz4H1ee1XCh5yyrkgV9qWUjx6XbqNQe5qcFUYHMDoSdY",
+          "pool": "HX49EcYReT6nfGWtW95zgufYD24Y7Hbmq2aYoTc6AxM9",
+          "escrow": "B5FSuMps3bVMn1XVYHGHjsS3GKGavQa1scoDUk2LfczU"
+        },
+        {
+          "slotId": 3,
+          "table": "Births 1h/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "7XPBhCHju3fiCuUDD3LQy5GEenQvHLNRBL2mZxFN2CaP",
+          "pool": "6tLDqQpCouvvqufNGyfgFapbbCqFeqVqytvuDUrABeyL",
+          "escrow": "HMK9ugc2VjPodLsCunTrQPkmRw3K9WYVTGvNEZeWYahx"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "$100 club",
+      "key": "club_100",
+      "slots": [
+        {
+          "slotId": 4,
+          "table": "$100 club/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "DZhhAnx8Qmp6TyX4SWWzdHDsfd4mwbfhGznZkahLq4RF",
+          "pool": "7v8WtAL7GkGCwzGNpDA5ceZDzKCC5zmdSHJqbPtd5h9D",
+          "escrow": "C1mBRTgbSEvQa8uQJ17nyxSxig6xW6PzEH9Vfo5vik8g"
+        },
+        {
+          "slotId": 5,
+          "table": "$100 club/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "ELXe7fuNqqHdHs6Xfb1JsFjca8GCVh6xaapjeykppTcD",
+          "pool": "BemxBH5X9jgNjx6iD6rujNHbH8Yfg26FwTA6oFrf2Zed",
+          "escrow": "2m9eTKn9QHhDrgTSckE7eirzDxPHGHiJv3xxkWT9wFcj"
+        },
+        {
+          "slotId": 6,
+          "table": "$100 club/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "2H9Ydszq3u2mcJagB3jCNt7G53wxAvgHssMVmrDp4Y1Y",
+          "pool": "2rtEKEGGY7py5xmES46mXGcyxdTyLVLjCEMcmWGyAy28",
+          "escrow": "8TnMv9rGxJkyofNKcW6fEDbLc2XzLSNHmFiY7PhLgTvR"
+        },
+        {
+          "slotId": 7,
+          "table": "$100 club/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "3SqEhXbich99Xr7YapEMiCP94BDEip1mk6YF4MLsQUio",
+          "pool": "G3sSSwXwdMgnk9n8TbgaZUgEUZNU5B7xMv8UqJ3DDJgV",
+          "escrow": "3MqCYvnu6SBvXcmjtrbk9p226iSyUDS74Dh5b4r2ewGZ"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Crown",
+      "key": "crown",
+      "slots": [
+        {
+          "slotId": 8,
+          "table": "Crown/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "5bDpDggo9C7egMihFE3HrZv1RDxPE2y2JSroRQFqS754",
+          "pool": "AoxFrBSc23SuHZ5n57CDjvg51CdZZt9MqV5gpGasN7Pk",
+          "escrow": "3YmU8CRz8iPBfamuv6U5LxfooySpGJyuzz1dU4vTb6TW"
+        },
+        {
+          "slotId": 9,
+          "table": "Crown/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "Fxqb4JspV1ipBa4W8Nzw7RYDyfPzZokAPXEgqKW7nsay",
+          "pool": "DUT4iDmxo9Nn1GpTMaGaaQpvMeDpJCGZRzvuniSqpxwU",
+          "escrow": "C93gWjYLAjyAtRERmSCGdWaaBc1sudATqTX2rvYYwTzQ"
+        },
+        {
+          "slotId": 10,
+          "table": "Crown/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "56Kh3mu9BYAJBT3VrHsBXML6v4Cri8iu3fgWvq3QHg35",
+          "pool": "YLXbRwBKuruTayVXJpms1awmy6aGGhvgDMY5kjk4hn6",
+          "escrow": "7LqtfmCook9gwZYCPVviqXmAca1UCwFSVCpk36jMxAK3"
+        },
+        {
+          "slotId": 11,
+          "table": "Crown/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "7qoyZFuuedpCmiP2oxio7YcaJMZSLQrt5EZ1pVCaET55",
+          "pool": "547cMypNgZCgbtNUM7vANmgx3tfg9mnabujqKDCe8KMm",
+          "escrow": "7FZmZgCBus5LjshsNFPSwyNvuz2G9PrXyAdBYL3GCuBE"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Births next 15 min",
+      "key": "births_15m",
+      "slots": [
+        {
+          "slotId": 12,
+          "table": "Births 15m/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "9p5hpJPLzGLdTA91CnzgC3oL3fN4tm8AHVka5HD2yQjg",
+          "pool": "4P76p2vJvx4sCHYmw1u3wPtWvZmKmLCNZWhB6cXjsE84",
+          "escrow": "9yaLmMgoa5x7kWFBspEorwmT8QnQyL2aXmsXccfhVrFY"
+        },
+        {
+          "slotId": 13,
+          "table": "Births 15m/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "BkziHG9dN81M3QmjE4MiAWHJBGWHzFrBm4vi7Hr5prMK",
+          "pool": "95gt1XQsfc1ic7Hp5EfBgyienULDrENKYTXRG5CnuSHt",
+          "escrow": "H7xrmXYBYLNLKAqBxYfRzYLRF5bCMvzERDPKAJne6era"
+        },
+        {
+          "slotId": 14,
+          "table": "Births 15m/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "7bVLhyoUsDvZrhaHvoixjxztAtHMXqJ7AMdQa2M3gh2x",
+          "pool": "HmcnM2TcU3pZT3XMex8FBNUfQQMg97YJodzNMcq8xMif",
+          "escrow": "GUQiak16HcnMCqrUdivJ4aDcr581LUczPNhZBQi7wDeR"
+        },
+        {
+          "slotId": 15,
+          "table": "Births 15m/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "9AJVTs4Hx12pb4z5rm5VAEoevXxgkrRUEDiuSxcspSP",
+          "pool": "HSczo67fLby1mVty5ZAkKccuuYu1zanMoU9r9Uj6oRPM",
+          "escrow": "2gorFpJ5fDqBy6ZnFrGgRn4u7scrDKbcTCgAgNpzcorf"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Category race",
+      "key": "race",
+      "slots": [
+        {
+          "slotId": 16,
+          "table": "Race/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "BC1rVrYGnsxkXjJfJoPro1iNfMVxUeKesY21zfUH7oZQ",
+          "pool": "Fs7Ms5DUwv1BHafbS31cW4WpaNRnuiUyrWDovaXE38Xv",
+          "escrow": "GSxZ5PC9oBUE3ptT1AYCy3px5BkYZawaHJPy7QZQMug4"
+        },
+        {
+          "slotId": 17,
+          "table": "Race/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "9AqiGGL5Jck9rKUHRgh7Cs7KU3Z4xuk8i4p5Gm5N8Zsz",
+          "pool": "H2R2F7Jxt7zs9KrspCP5JXutfknxoiMth254eccj5EiU",
+          "escrow": "JCcLtJyNaGMMBzHg5zrgXcDK8LP2FsyDZGo4b53EAmse"
+        },
+        {
+          "slotId": 18,
+          "table": "Race/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "8omi8eTUZDv4UDLgrHv8WeH4uhgoitsMo3g8NnfV9fac",
+          "pool": "DJQhtxPTAzukMwNLCts5zRHGarywdajryJLUDBTNbsJk",
+          "escrow": "8kN7WjFTwWGYGSfu83a6tBRprfJxuBW59nGJQzsXR4Gh"
+        },
+        {
+          "slotId": 19,
+          "table": "Race/SOL",
+          "mint": "So11111111111111111111111111111111111111112",
+          "slot": "2fdSJMfMPEydndbwiXsUxX3b1TubKn7XVvdXmCkGVdXB",
+          "pool": "5UypbZFJpAV9fNrMbxo38tM9wiC6xXcd1RGKKEo5W84e",
+          "escrow": "CZgiTnnUDXBiRaviGu1mHTKLZ8cUSNzCGRqG93YuJfXG"
+        }
+      ]
+    }
+  ]
+}

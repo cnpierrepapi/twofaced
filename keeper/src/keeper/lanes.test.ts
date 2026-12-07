@@ -58,3 +58,15 @@ test("refill rules per currency keep the donor above its floor", () => {
   assert.deepEqual(refillRule("SOL"), { below: 10_000_000n, amount: 20_000_000n, donorKeeps: 40_000_000n });
 });
 
+test("mainnet runs the SOL tables only (his call 7 Dec; USDC tables are on the roadmap), devnet runs both sets", async () => {
+  const { setsFor, slotIdsFor, lanesFor } = await import("./lanes.js");
+  assert.deepEqual(setsFor("mainnet"), [0]);
+  assert.deepEqual(setsFor("devnet"), [0, 1]);
+  assert.deepEqual(setsFor(undefined), [0, 1], "no NETWORK = devnet");
+  const m = slotIdsFor("mainnet");
+  assert.equal(m.length, 20);
+  assert.deepEqual([m[0], m[19]], [0, 19]);
+  assert.deepEqual(lanesFor("mainnet"), [0, 1, 2, 3, 4]);
+  assert.deepEqual(slotIdsFor("devnet"), SLOT_IDS, "the default (devnet) list is unchanged");
+});
+

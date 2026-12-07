@@ -7,10 +7,14 @@ import { CG_MARKETS } from "../cg/markets.js";
 export const SLOTS_PER_MARKET = 4;
 export const MARKET_COUNT = CG_MARKETS.length;
 export const SLOTS_PER_SET = SLOTS_PER_MARKET * MARKET_COUNT;
-export const ACTIVE_SETS = [0, 1];
+/** Table sets per network: mainnet launches with the SOL tables only (his call 7 Dec; USDC tables are on the roadmap). */
+export const setsFor = (network: string | undefined) => (network === "mainnet" ? [0] : [0, 1]);
+export const ACTIVE_SETS = setsFor(process.env.NETWORK);
 const SET_CURRENCY = ["SOL", "USDC"] as const;
 const slotsOf = (sets: number[]) => sets.flatMap((s) => Array.from({ length: SLOTS_PER_SET }, (_, i) => s * SLOTS_PER_SET + i));
 const lanesOf = (sets: number[]) => sets.flatMap((s) => Array.from({ length: MARKET_COUNT }, (_, m) => s * MARKET_COUNT + m));
+export const slotIdsFor = (network: string | undefined) => slotsOf(setsFor(network));
+export const lanesFor = (network: string | undefined) => lanesOf(setsFor(network));
 /** The live tables. */
 export const SLOT_IDS = slotsOf(ACTIVE_SETS);
 export const LANES = lanesOf(ACTIVE_SETS);

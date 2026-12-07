@@ -36,8 +36,10 @@ import {
   u16, u64, configPda, slotPda, poolPda, poolPermission, ata, slotEata, marketOfSlot,
 } from "./chain.js";
 
-// devnet only for now: mainnet waits for the Sunday gate
-if (NETWORK !== "devnet") throw new Error("setup.ts runs on devnet only until the Sunday mainnet gate");
+// Mainnet (7 Dec, his calls): the 20 SOL tables only (USDC tables are on the roadmap); the treasury is his Phantom
+// account FbUm.. (no key on this machine), so its rollup account is made by his own signature, not here; keeper key is
+// new for mainnet (secrets/twofaced/mainnet/keeper.json). Admin stays the deployer (upgrade authority too, for now).
+const MAINNET_TREASURY = new PublicKey("FbUmSPv142PNNiQMR1MfN2PokDs1JcC92e17WwjFnLEL");
 const FEE_BPS = 300;
 const MIN_BET = 1n; // the lowest possible bet, both currencies (his call 5 Dec)
 const MAX_BET = 18_446_744_073_709_551_615n; // no maximum
@@ -51,7 +53,8 @@ const OUT = path.join(HERE, "..", `${NETWORK}.json`);
 
 const admin = loadKey(DEPLOYER_KEY);
 const keeper = keyIn(SECRETS, "keeper");
-const treasury = keyIn(SECRETS, "treasury");
+const treasuryKey = NETWORK === "mainnet" ? null : keyIn(SECRETS, "treasury");
+const treasury = { publicKey: treasuryKey?.publicKey ?? MAINNET_TREASURY };
 
 // ------------------------------------------------------------------ ledger
 
@@ -68,7 +71,10 @@ async function ledger(step: string) {
 // ------------------------------------------------------------------ steps
 
 async function fund() {
-  const targets: [string, PublicKey, number][] = [["keeper", keeper.publicKey, 0.02], ["treasury", treasury.publicKey, 0.03]];
+  // mainnet: the keeper pays the proof memo every 10 min (~0.0007 SOL a day); the treasury needs ~0.006 for its rollup account
+  const targets: [string, PublicKey, number][] = NETWORK === "mainnet"
+    ? [["keeper", keeper.publicKey, 0.05], ["treasury", treasury.publicKey, 0.01]]
+    : [["keeper", keeper.publicKey, 0.02], ["treasury", treasury.publicKey, 0.03]];
   const ixs: TransactionInstruction[] = [];
   for (const [, k, sol] of targets) {
     const have = await base.getBalance(k);
@@ -80,6 +86,8 @@ async function fund() {
 
 /** Gives the treasury its account for `mint` on the rollup (a 1-unit deposit); creates the mint's vault if missing. */
 async function treasuryOnRollup(mint: PublicKey) {
+  if (!treasuryKey) throw new Error("no treasury key on this network");
+  const treasury = treasuryKey;
   const [eata] = deriveEphemeralAta(treasury.publicKey, mint);
   if ((await ownerOf(base, eata))?.equals(DELEGATION_PROGRAM_ID)) return;
   const [vault] = deriveVault(mint);
@@ -167,18 +175,25 @@ async function main() {
   console.log(`network ${NETWORK}  program ${PROGRAM_ID.toBase58()}  admin ${admin.publicKey.toBase58()}`);
   console.log(`keeper ${keeper.publicKey.toBase58()}  treasury ${treasury.publicKey.toBase58()}`);
   if (!(await exists(base, PROGRAM_ID))) throw new Error("program not deployed on this network");
-  const usdc = new PublicKey(fs.readFileSync(MINT_FILE, "utf8").trim());
+  const usdc = NETWORK === "mainnet" ? new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v") : new PublicKey(fs.readFileSync(MINT_FILE, "utf8").trim());
   // 7 Dec: set 0 = SOL tables (0-19), set 1 = USDC tables (20-39; test-USDC on devnet)
   const mintOf = (slotId: number) => (setOf(slotId) === 0 ? NATIVE_MINT : usdc);
-  console.log(`wrapped SOL (tables 0-19), test-USDC mint ${usdc.toBase58()} (tables 20-39)`);
+  console.log(NETWORK === "mainnet" ? `wrapped SOL tables ${SLOT_IDS[0]}-${SLOT_IDS[SLOT_IDS.length - 1]} (${SLOT_IDS.length})` : `wrapped SOL (tables 0-19), test-USDC mint ${usdc.toBase58()} (tables 20-39)`);
   fs.appendFileSync(LEDGER, `--- setup ${new Date().toISOString()} network=${NETWORK} program=${PROGRAM_ID.toBase58()}\n`);
 
   await ledger("start");
   await fund();
   await ledger("after funding keeper + treasury");
-  await treasuryOnRollup(usdc);
-  await treasuryOnRollup(NATIVE_MINT);
-  await ledger("after treasury on rollup");
+  if (NETWORK === "mainnet") {
+    // made by his Phantom signature (treasury page); the tables don't need it, the first round close does
+    const [eata] = deriveEphemeralAta(treasury.publicKey, NATIVE_MINT);
+    const ready = (await ownerOf(base, eata))?.equals(DELEGATION_PROGRAM_ID);
+    console.log(`  treasury SOL account on the rollup: ${ready ? "ready" : "NOT YET (his signature needed before the keeper starts)"}`);
+  } else {
+    await treasuryOnRollup(usdc);
+    await treasuryOnRollup(NATIVE_MINT);
+    await ledger("after treasury on rollup");
+  }
   await initConfig();
   await ledger("after init_config");
   const only = process.env.ONLY_SLOTS ? process.env.ONLY_SLOTS.split(",").map(Number) : null;

@@ -2,7 +2,7 @@
 // tables (20-39, test-USDC on devnet). Mirrors keeper/src/keeper/lanes.ts (checked against it below).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SLOT_IDS, amount, currencyOfMint, currencyOfSlot, laneOf, marketOfSlot, parseCurrency, setOf } from './currency.ts'
+import { SLOT_IDS, currenciesFor, slotIdsFor, amount, currencyOfMint, currencyOfSlot, laneOf, marketOfSlot, parseCurrency, setOf } from './currency.ts'
 // the keeper lives outside the web app's folder (Railway builds app/ on its own), so its code loads only when tests run
 const keeperLanes = await import(new URL('../../../keeper/src/keeper/lanes.ts', import.meta.url).href)
 
@@ -48,3 +48,12 @@ test('the currency picker in links: sol / usdc, anything else falls back to SOL 
   assert.equal(parseCurrency(null), 'SOL')
   assert.equal(parseCurrency('doge'), 'SOL')
 })
+
+test('mainnet shows SOL tables only, devnet both; same split as the keeper', () => {
+  assert.deepEqual(currenciesFor('mainnet'), ['SOL'])
+  assert.deepEqual(currenciesFor('devnet'), ['SOL', 'USDC'])
+  assert.deepEqual(slotIdsFor('mainnet'), Array.from({ length: 20 }, (_, i) => i))
+  assert.deepEqual(slotIdsFor('devnet'), SLOT_IDS)
+  for (const n of ['mainnet', 'devnet']) assert.deepEqual(slotIdsFor(n), keeperLanes.slotIdsFor(n))
+})
+

@@ -1,7 +1,7 @@
 // Which tables you're looking at: SOL (the main currency, his call 5 Dec) or USDC. Kept in the link (?c=usdc) so a
 // shared link opens on the same tables, and remembered on this device. Every page follows the same choice.
 import { useEffect, useState } from 'react'
-import { parseCurrency, type Currency } from './currency'
+import { CURRENCIES, parseCurrency, type Currency } from './currency'
 
 const KEY = 'tf-currency'
 const EVENT = 'tf-currency'
@@ -13,8 +13,10 @@ function current(): Currency {
   try { return parseCurrency(window.localStorage.getItem(KEY)) } catch { return 'SOL' }
 }
 
-export function useCurrency(): [Currency, (c: Currency) => void] {
-  const [c, setC] = useState<Currency>(current)
+/** `options` = the currencies this network has tables in (mainnet: SOL only, 7 Dec); a choice it doesn't have shows the first. */
+export function useCurrency(options: Currency[] = CURRENCIES): [Currency, (c: Currency) => void] {
+  const [picked, setC] = useState<Currency>(current)
+  const c = options.includes(picked) ? picked : options[0]
   useEffect(() => {
     const sync = () => setC(current())
     window.addEventListener(EVENT, sync)

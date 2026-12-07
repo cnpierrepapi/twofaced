@@ -9,7 +9,7 @@ import { Market, RevealBand } from './Market'
 import { Help } from './Help'
 import { Link, useRoute } from './Link'
 import { BoardPage, PlayerPage, RoundPage } from './Stats'
-import { CURRENCIES } from './lib/currency'
+import { currenciesFor } from './lib/currency'
 import { useCurrency } from './lib/useCurrency'
 import { usePlayer } from './lib/usePlayer'
 import { Status, WalletBar } from './WalletBar'
@@ -44,7 +44,8 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
   const player = usePlayer(network)
   const me = player.address ?? previewWallet(state?.network)
   const mine = route.page === 'player' && !!player.address && route.wallet === player.address
-  const [cur, setCur] = useCurrency()
+  const curOptions = currenciesFor(network)
+  const [cur, setCur] = useCurrency(curOptions)
   const players = new Set(state?.rounds.flatMap((r) => r.players.map((p) => p.wallet)) ?? []).size
   const liveBets = state?.rounds.reduce((a, r) => a + (r.status === 'open' ? r.players.length : 0), 0) ?? 0
   return (
@@ -81,9 +82,9 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
         <div className="curbar">
           <span className="curbar-k">Play in</span>
           <div className="curseg" role="radiogroup" aria-label="Which tables: staked in SOL or USDC">
-            {CURRENCIES.map((c) => <button key={c} role="radio" aria-checked={cur === c} className={cur === c ? 'on' : ''} onClick={() => setCur(c)}>{c}</button>)}
+            {curOptions.map((c) => <button key={c} role="radio" aria-checked={cur === c} className={cur === c ? 'on' : ''} onClick={() => setCur(c)}>{c}</button>)}
           </div>
-          <span className="curbar-note">{cur === 'SOL' ? 'Bet SOL, win SOL.' : state?.network === 'mainnet' ? 'Bet USDC, win USDC.' : 'Bet test-USDC, win test-USDC. Play money.'}</span>
+          <span className="curbar-note">{cur === 'SOL' ? (curOptions.length === 1 ? 'Bet SOL, win SOL. USDC tables are on the roadmap.' : 'Bet SOL, win SOL.') : state?.network === 'mainnet' ? 'Bet USDC, win USDC.' : 'Bet test-USDC, win test-USDC. Play money.'}</span>
         </div>
       )}
       {onTables && player.signedIn && player.busy.kind !== 'idle' && <div className="txbar"><Status p={player} /></div>}
@@ -93,8 +94,8 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
           {state ? MARKET_ORDER.map((id) => MARKETS[id]).map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} cur={cur} player={player} />) : <p className="loading">Pulling up a chair…</p>}
         </main>
       )}
-      {route.page === 'board' && <BoardPage />}
-      {route.page === 'player' && <PlayerPage key={route.wallet} wallet={route.wallet} state={state} now={now} player={player} />}
+      {route.page === 'board' && <BoardPage network={network} />}
+      {route.page === 'player' && <PlayerPage key={route.wallet} wallet={route.wallet} state={state} now={now} player={player} network={network} />}
       {route.page === 'round' && <RoundPage key={`${route.slot}:${route.round}`} slot={route.slot} round={route.round} />}
     </div>
   )

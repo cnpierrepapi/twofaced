@@ -10,7 +10,7 @@ import { leanOf, settledText, sideWord, voidText } from './lib/markets'
 import { liveSeats, type HistoryRow } from './lib/profile'
 import type { Player } from './lib/usePlayer'
 import { ProofLinks } from './Market'
-import { CURRENCIES, amount, type Currency } from './lib/currency'
+import { amount, currenciesFor, type Currency } from './lib/currency'
 import { useCurrency } from './lib/useCurrency'
 import type { Baseline, Boards, Edge, MarketStats, PlayerStats, Rate, Rating } from './lib/stats'
 import { boardHeadline, calloutLine, edgeText, needText, pct, roundHeadline } from './lib/statstext'
@@ -23,10 +23,11 @@ const nameOf = (w: string, handles: Record<string, string>) => (handles[w] ? `@$
 const signed = (v: number, c: Currency) => (v === 0 ? amount(0, c) : amount(v, c, { signed: true }))
 
 /** Money on these pages is one currency at a time; reading skill counts every round. */
-function CurrencySeg({ cur, onPick }: { cur: Currency; onPick: (c: Currency) => void }) {
+function CurrencySeg({ cur, onPick, options }: { cur: Currency; onPick: (c: Currency) => void; options: Currency[] }) {
+  if (options.length < 2) return null
   return (
     <div className="seg cur-seg" role="radiogroup" aria-label="Money in">
-      {CURRENCIES.map((c) => <button key={c} role="radio" aria-checked={cur === c} className={cur === c ? 'on' : ''} onClick={() => onPick(c)}>{c}</button>)}
+      {options.map((c) => <button key={c} role="radio" aria-checked={cur === c} className={cur === c ? 'on' : ''} onClick={() => onPick(c)}>{c}</button>)}
     </div>
   )
 }
@@ -112,13 +113,14 @@ function readSearch(): { tab: Tab; win: Win } {
   return { tab, win }
 }
 
-export function BoardPage() {
+export function BoardPage({ network }: { network: string }) {
   const [{ tab, win }, setSel] = useState(readSearch)
   const select = (next: { tab: Tab; win: Win }) => {
     setSel(next)
     window.history.replaceState(null, '', `${window.location.pathname}?tab=${next.tab}&w=${next.win}${cur === 'USDC' ? '&c=usdc' : ''}`)
   }
-  const [cur, setCur] = useCurrency()
+  const curOptions = currenciesFor(network)
+  const [cur, setCur] = useCurrency(curOptions)
   const board = useJson<BoardData>(`/api/stats/leaderboard?window=${win}&currency=${cur}`)
   const markets = useJson<{ markets: MarketStats[] }>(`/api/stats/markets?window=${win}`)
   const b = board.data
@@ -133,7 +135,7 @@ export function BoardPage() {
         <div className="seg" role="radiogroup" aria-label="Time window">
           {WINDOWS.map((w) => <button key={w.id} role="radio" aria-checked={win === w.id} className={win === w.id ? 'on' : ''} onClick={() => select({ tab, win: w.id })}>{w.label}</button>)}
         </div>
-        <CurrencySeg cur={cur} onPick={setCur} />
+        <CurrencySeg cur={cur} onPick={setCur} options={curOptions} />
       </div>
 
       <div className="sp-tabs" role="tablist">
@@ -272,10 +274,11 @@ const OUTCOME_WORD = { won: 'WON', lost: 'LOST', refunded: 'REFUNDED' } as const
 const PLAYER_WINDOWS: { id: Win; label: string }[] = [{ id: '24h', label: 'Last 24h' }, { id: 'all', label: 'All time' }]
 
 /** Anyone's page; on your own (signed in) the tables you're at also show your hidden side and amount. */
-export function PlayerPage({ wallet, state, now, player }: { wallet: string; state: LiveState | null; now: number; player: Player }) {
+export function PlayerPage({ wallet, state, now, player, network }: { wallet: string; state: LiveState | null; now: number; player: Player; network: string }) {
   const [win, setWin] = useState<Win>(() => (new URLSearchParams(window.location.search).get('w') === '24h' ? '24h' : 'all'))
   const pick = (w: Win) => { setWin(w); window.history.replaceState(null, '', `${window.location.pathname}${w === 'all' ? '' : '?w=24h'}`) }
-  const [cur, setCur] = useCurrency()
+  const curOptions = currenciesFor(network)
+  const [cur, setCur] = useCurrency(curOptions)
   const { data, error } = useJson<PlayerData>(`/api/stats/player/${wallet}?window=${win}&currency=${cur}`, 20_000)
   const isMe = player.address === wallet
   const name = data?.handle ? `@${data.handle}` : aliasFor(wallet)
@@ -295,7 +298,7 @@ export function PlayerPage({ wallet, state, now, player }: { wallet: string; sta
       <div className="seg player-seg" role="radiogroup" aria-label="Time window">
         {PLAYER_WINDOWS.map((w) => <button key={w.id} role="radio" aria-checked={win === w.id} className={win === w.id ? 'on' : ''} onClick={() => pick(w.id)}>{w.label}</button>)}
       </div>
-      <CurrencySeg cur={cur} onPick={setCur} />
+      <CurrencySeg cur={cur} onPick={setCur} options={curOptions} />
       {!data ? <Loading error={error} /> : !data.stats ? <p className="sp-msg">{win === '24h' ? 'No finished rounds in the last 24 hours.' : 'No finished rounds yet.'}</p> : <PlayerBody d={data} win={win} handles={state?.handles ?? {}} names={state?.markets?.names ?? {}} />}
     </section>
   )

@@ -11,12 +11,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Connection, PublicKey } from '@solana/web3.js'
 import {
-  ENDPOINTS, MARKETS, SLOT_IDS, decodeProfile, decodeReveal, decodeRound, poolPda, profilePda, slotPda,
+  ENDPOINTS, MARKETS, decodeProfile, decodeReveal, decodeRound, poolPda, profilePda, slotPda,
   type LiveState, type Network, type RevealView, type RoundView,
 } from '../src/lib/game.ts'
 import { PoolNames, parseKeeperMarkets, proofPath } from './keeperfeed.ts'
 import type { ProfileView } from '../src/lib/record.ts'
 import { HandleStore } from './handles.ts'
+import { slotIdsFor } from '../src/lib/currency.ts'
 import zlib from 'node:zlib'
 import { diffState } from '../src/lib/feed.ts'
 import { guard, safeUrl } from './httpsafe.ts'
@@ -32,6 +33,8 @@ const statsRate = new RateLimiter(120, 60_000) // stats pages per visitor per mi
 const exportRate = new RateLimiter(20, 60_000) // data exports per visitor per minute
 
 const NETWORK = (process.env.NETWORK || 'devnet') as Network
+/** The tables this network runs (mainnet: the 20 SOL tables, 7 Dec; USDC tables are on the roadmap). */
+const SLOT_IDS = slotIdsFor(NETWORK)
 const RPC_UPSTREAM = rpcUpstream(NETWORK, process.env.HELIUS_API_KEY) // the key never leaves the server
 const rpcRate = new RateLimiter(300, 60_000) // browser RPC calls per visitor per minute (one player uses ~40)
 const PORT = Number(process.env.PORT || 8080)

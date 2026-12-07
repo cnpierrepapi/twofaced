@@ -8,7 +8,7 @@ import { Guide } from '../Help'
 import { createCity, SEATS, type City } from './city'
 import { KIND_NAME, kindFor } from './characters'
 
-const appUrl = () => {
+export const appUrl = () => {
   const h = location.hostname
   if (h === 'twofaced.fun' || h === 'www.twofaced.fun') return 'https://app.twofaced.fun/'
   return '/app.html'
@@ -27,6 +27,7 @@ export function Landing() {
   const city = useRef<City | null>(null)
   const [tip, setTip] = useState<{ x: number; y: number; wallet: string } | null>(null)
   const [guide, setGuide] = useState(false)
+  const [more, setMore] = useState(false)
   const [ticker, setTicker] = useState<string | null>(null)
   const seen = useRef<Set<string> | null>(null)
 
@@ -104,6 +105,7 @@ export function Landing() {
         <a className="lp-mark" href="/" aria-label="TWO FACED"><span className="two">TWO</span><span className="faced">FACED</span></a>
         <nav>
           <button className="lp-link" onClick={() => setGuide(true)}>How to play</button>
+          <a className="lp-link" href="/roadmap">Roadmap</a>
           <button className="lp-link" disabled title="The litepaper is being written">Litepaper</button>
           <a className="lp-launch" href={appUrl()}>Launch app</a>
         </nav>
@@ -112,10 +114,14 @@ export function Landing() {
       <section className="lp-hero">
         <span className="lp-tag">The first bluffing prediction market</span>
         <h1>Say one thing.<br /><em>Bet another.</em></h1>
-        <p>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take a cut of the liars' winnings.</p>
+        <p id="lp-desc" className={`lp-desc ${more ? 'open' : ''}`}>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take a cut of the liars' winnings.</p>
         <div className="lp-cta">
           <a className="lp-launch big" href={appUrl()}>Launch app</a>
           <span className="lp-note">Everyone walking around down there is a real player at the tables right now. Tap one to see how honest they've been.</span>
+        </div>
+        <div className="lp-sub">
+          <button className="lp-more" aria-expanded={more} aria-controls="lp-desc" onClick={() => setMore(!more)}>{more ? 'Less' : 'What is this?'}</button>
+          <a className="lp-sublink" href="/roadmap">Roadmap</a>
         </div>
       </section>
       <span className="lp-drag mono" aria-hidden>drag to look around</span>
