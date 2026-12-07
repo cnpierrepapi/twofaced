@@ -1,7 +1,7 @@
 // One-time (re-runnable) setup of the crowd's five members (PLAN 15). Runs locally, never on Railway. For each member
 // with its SOL in: player record created and handed to the rollup, then everything but KEEP wrapped into game money on
 // the rollup. Prints what the set-up itself cost on this network (the mainnet number for the app's first add).
-// Keys: C:\Users\user\secrets\twofaced\<network>\bots\bot1..5.json (never printed).
+// Keys: C:\Users\user\secrets\twofaced\<network>\bots\bot1..10.json (never printed).
 //
 //   NETWORK=mainnet BASE_RPC_URL=... npx tsx src/crowd/setup.ts            (all five)
 //   NETWORK=mainnet BASE_RPC_URL=... CROWD_ONLY=1 npx tsx src/crowd/setup.ts (member 1 only)
@@ -21,7 +21,7 @@ const KEEP = 10_000_000n;
 const SETUP_HEADROOM = 8_000_000n;
 const MIN_FUNDED = 50_000_000n;
 
-const only = process.env.CROWD_ONLY ? [Number(process.env.CROWD_ONLY)] : [1, 2, 3, 4, 5];
+const only = process.env.CROWD_ONLY ? [Number(process.env.CROWD_ONLY)] : Array.from({ length: 10 }, (_, i) => i + 1);
 const bal = async (k: PublicKey) => BigInt(await base.getBalance(k, "confirmed"));
 
 async function main() {

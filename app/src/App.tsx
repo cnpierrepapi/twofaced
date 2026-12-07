@@ -3,6 +3,7 @@ import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react
 import { WalletModalProvider } from '@solana/wallet-adapter-react-ui'
 import '@solana/wallet-adapter-react-ui/styles.css'
 import { netTag } from './lib/beta'
+import { LandedDialog } from './Landed'
 import { BROWSER_RPC, MARKETS, type LiveState, type Network } from './lib/game'
 import { MARKET_ORDER } from './lib/markets'
 import { useLive } from './lib/useLive'
@@ -57,6 +58,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
         {player.address && <Link to={{ page: 'player', wallet: player.address }} className={`pagelink ${mine ? 'on' : ''}`}>My profile</Link>}
         <Help network={network} />
       </nav>
+      <LandedDialog landed={player.justLanded} onClose={player.clearLanded} />
       <header className={`top ${onTables ? '' : 'compact'}`}>
         <Link to={{ page: 'tables' }} className="wordmark-link" title="Back to the tables">
           <h1 className="wordmark" aria-label="TWO FACED">

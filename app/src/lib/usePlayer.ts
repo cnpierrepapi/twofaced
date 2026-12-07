@@ -17,6 +17,7 @@ import {
   SHUTTLE_FEE_LAMPORTS, SHUTTLE_META_SIZE, challengeIx, depositPlan, joinIxs, newShuttleId, parseShuttleMeta, placeBetIxs,
   recoverPlan, shuttleAddPlan, shuttleOutPlan, shuttleRecord, toUnits, tokenAccount,
 } from './tx'
+import { betLanded, calloutLanded, type Landed } from './landed'
 import { derivePlayKey, fundPlan, homePlan, loadPlayKey, playKeyMessage, savePlayKey, sweepPlan, takeOutTopUp, TX_FEE_LAMPORTS } from './playkey'
 
 export type Busy = { kind: 'idle' } | { kind: 'wallet' | 'confirming'; what: string } | { kind: 'done'; what: string; link: string } | { kind: 'error'; what: string; message: string }
@@ -92,6 +93,8 @@ export function usePlayer(network: Network) {
   const [key, setKey] = useState<Keypair | null>(null)
   const [st, setSt] = useState<PlayerState>({ address: null, wallet: null, signedIn: false, joined: null, sol: null, keyLamports: 0n, money: { SOL: empty, USDC: empty }, parked: [], busy: { kind: 'idle' } })
   const busy = (b: Busy) => setSt((s) => ({ ...s, busy: b }))
+  // the "it's in" dialog after a bet or a call-out lands (his pick 7 Dec night)
+  const [justLanded, setJustLanded] = useState<Landed | null>(null)
   const wallet = publicKey?.toBase58() ?? null
   const address = key?.publicKey.toBase58() ?? null
   const mint = (c: Currency) => new PublicKey(MINTS[network][c])
@@ -356,18 +359,23 @@ export function usePlayer(network: Network) {
     setSt((s) => ({ ...s, parked: s.parked.filter((p) => p.meta !== x.meta) }))
   })
 
-  const bet = (o: { slotId: number; currency: Currency; call: number; real: number; text: string }) => run('place your bluff', async () => {
+  /** `sides` = the market's two side names (side 1, side 2), for the "it's in" dialog. */
+  const bet = (o: { slotId: number; currency: Currency; call: number; real: number; text: string; sides: readonly [string, string] }) => run('place your bluff', async () => {
     const { k } = need()
     if (!tee) throw new Error('NO_PLAY_KEY')
     const amount = toUnits(o.text, o.currency)
     if (!amount || amount <= 0n) throw new Error('bad amount')
     await send(tee, placeBetIxs({ player: k.publicKey, slotId: o.slotId, mint: mint(o.currency), call: o.call, real: o.real, amount }), 'place your bluff', true, true, k)
+    const side = (s: number) => (s === 1 ? o.sides[0] : o.sides[1])
+    setJustLanded(betLanded({ call: side(o.call), real: side(o.real), amountText: o.text.trim(), currency: o.currency }))
   })
 
-  const challenge = (o: { slotId: number; target: number; saysLie: boolean }) => run(o.saysLie ? 'call LIAR' : 'call HONEST', async () => {
+  /** `targetName` = the name the table shows for that player, for the "it's in" dialog. */
+  const challenge = (o: { slotId: number; target: number; saysLie: boolean; targetName: string }) => run(o.saysLie ? 'call LIAR' : 'call HONEST', async () => {
     const { k } = need()
     if (!tee) throw new Error('NO_PLAY_KEY')
-    await send(tee, [challengeIx({ player: k.publicKey, ...o })], o.saysLie ? 'call LIAR' : 'call HONEST', true, true, k)
+    await send(tee, [challengeIx({ player: k.publicKey, slotId: o.slotId, target: o.target, saysLie: o.saysLie })], o.saysLie ? 'call LIAR' : 'call HONEST', true, true, k)
+    setJustLanded(calloutLanded({ target: o.targetName, saysLie: o.saysLie }))
   })
 
   /** Your own hidden bets on these tables (only readable with your sign-in). Keyed by slot id; a bet from an older
@@ -386,6 +394,7 @@ export function usePlayer(network: Network) {
   return {
     ...st, address, wallet, signedIn, signIn, refresh, deposit, withdraw, recover, sendHome, addCost, outCost,
     feeSol: FEE_SOL, txFeeLamports: TX_FEE_LAMPORTS, bet, challenge, readMyBets, clearBusy: () => busy({ kind: 'idle' }),
+    justLanded, clearLanded: () => setJustLanded(null),
   }
 }
 export type Player = ReturnType<typeof usePlayer>

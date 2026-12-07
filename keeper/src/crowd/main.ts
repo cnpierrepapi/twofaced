@@ -1,4 +1,4 @@
-// The crowd (PLAN 15, his yes 7 Dec evening): five players we run on mainnet so the tables are never empty. Its own
+// The crowd (PLAN 15, his yes 7 Dec evening; ten since 7 Dec night): players we run on mainnet so the tables are never empty. Its own
 // Railway service ("crowd"), its own keys; the keeper never imports this and holds none of its keys, so a crowd crash
 // or pause never touches a round. On the site they look like any other player (no tag, his call).
 // Rules: rules.ts (joining, stakes, his calling rule, loss cap, rebalance) + reads.ts (who and when to call out).
@@ -30,7 +30,7 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 function loadMembers(): Keypair[] {
   const raw = process.env.CROWD_KEYS;
   if (raw) return (JSON.parse(raw) as number[][]).map((k) => Keypair.fromSecretKey(Uint8Array.from(k)));
-  return [1, 2, 3, 4, 5].map((i) => loadKey(`C:/Users/user/secrets/twofaced/${NETWORK}/bots/bot${i}.json`));
+  return Array.from({ length: 10 }, (_, i) => i + 1).map((i) => loadKey(`C:/Users/user/secrets/twofaced/${NETWORK}/bots/bot${i}.json`));
 }
 
 interface Member {

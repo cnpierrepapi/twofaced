@@ -304,3 +304,12 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .open-in { width: min(380px, 100%); background: #121218; color: var(--ink); border: 1px solid var(--line); border-top: 4px solid var(--up); border-radius: 4px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .open-in p { margin: 0 0 4px; font-size: 15px; line-height: 1.45; }
 .open-in-go { display: flex; justify-content: center; align-items: center; min-height: 48px; text-decoration: none; }
+
+/* the "it's in" dialog after a bet or a call-out lands, plus its confetti (Landed.tsx) */
+.landed-scrim { z-index: 60; }
+.landed { position: relative; z-index: 1; width: min(420px, 100%); background: #121218; color: var(--ink); border: 1px solid var(--line); border-top: 4px solid var(--up); border-radius: 4px; padding: 22px 24px 20px; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+.landed h2 { margin: 0 0 10px; font-family: 'Anton', sans-serif; font-weight: 400; font-size: 30px; letter-spacing: .4px; line-height: 1.1; }
+.landed p { margin: 0 0 10px; font-size: 15px; line-height: 1.5; color: #d6d4dd; }
+.landed-ok { margin-top: 8px; width: 100%; min-height: 48px; background: var(--gold); color: #120d00; border: 0; border-radius: 2px; font-weight: 800; font-size: 15px; cursor: pointer; }
+.confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+@media (max-width: 520px) { .landed { padding: 18px 18px 16px; } .landed h2 { font-size: 26px; } }

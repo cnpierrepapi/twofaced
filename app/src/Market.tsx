@@ -100,8 +100,8 @@ function Table({ r, state, me, now, player }: { r: RoundView; state: LiveState; 
                 : a.picked ? <span className={`picked ${a.picked}`}>you said {a.picked.toUpperCase()}</span>
                 : (
                   <span className="acts" title={a.reason ?? undefined}>
-                    <button className="act liar" disabled={!a.enabled || !player.signedIn || working} aria-label={`Call ${labels[i]} a liar`} onClick={() => void player.challenge({ slotId: r.slotId, target: i, saysLie: true })}>LIAR</button>
-                    <button className="act honest" disabled={!a.enabled || !player.signedIn || working} aria-label={`Call ${labels[i]} honest`} onClick={() => void player.challenge({ slotId: r.slotId, target: i, saysLie: false })}>HONEST</button>
+                    <button className="act liar" disabled={!a.enabled || !player.signedIn || working} aria-label={`Call ${labels[i]} a liar`} onClick={() => void player.challenge({ slotId: r.slotId, target: i, saysLie: true, targetName: labels[i] })}>LIAR</button>
+                    <button className="act honest" disabled={!a.enabled || !player.signedIn || working} aria-label={`Call ${labels[i]} honest`} onClick={() => void player.challenge({ slotId: r.slotId, target: i, saysLie: false, targetName: labels[i] })}>HONEST</button>
                   </span>
                 )}
             </li>
@@ -135,7 +135,7 @@ function Betting({ r, m, state, me, now, player }: { r: RoundView; m: MarketInfo
       <Bar up={r.visibleUp} down={r.visibleDown} cur={r.currency} m={m} />
       {iBet ? <p className="in">Your bet is in. Now read the table.</p>
         : betting ? <BetPanel player={player} bettingOpen={left > 0} limits={limits} currency={r.currency} sides={m.sides} onClose={() => setBetting(false)}
-            onPlace={(d) => void player.bet({ slotId: r.slotId, currency: r.currency, ...d })} />
+            onPlace={(d) => void player.bet({ slotId: r.slotId, currency: r.currency, sides: m.sides, ...d })} />
         : <button className="bluff" onClick={() => setBetting(true)}>Place your bluff</button>}
       {r.players.length > 0
         ? <Expander className="table-exp" defaultOpen={iBet} title={`Table · ${r.players.length} ${r.players.length === 1 ? 'player' : 'players'}`} summary={<><span className="mini liar">LIAR</span><span className="mini honest">HONEST</span> {calledOut} call-outs</>}>
