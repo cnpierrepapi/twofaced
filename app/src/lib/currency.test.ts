@@ -3,7 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { SLOT_IDS, amount, currencyOfMint, currencyOfSlot, laneOf, marketOfSlot, parseCurrency, setOf } from './currency.ts'
-import * as keeperLanes from '../../../keeper/src/keeper/lanes.ts'
+// the keeper lives outside the web app's folder (Railway builds app/ on its own), so its code loads only when tests run
+const keeperLanes = await import(new URL('../../../keeper/src/keeper/lanes.ts', import.meta.url).href)
 
 test('40 tables: 0-19 SOL, 20-39 USDC, 4 tables per market, 5 markets per set', () => {
   assert.equal(SLOT_IDS.length, 40)

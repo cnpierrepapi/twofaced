@@ -3,11 +3,12 @@
 // round that's running. Pure: no Solana imports.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CG_MARKETS, CROWN_TOP_N } from '../../../keeper/src/cg/markets.ts'
 import {
   MARKETS, MARKET_ORDER, VOID, CROWN_TOP, emptyFacts, leanOf, lineLabel, openNote, pctChange, proofHref, settledText, sideWord, voidText,
   type Facts, type MarketsLive,
 } from './markets.ts'
+// the keeper lives outside the web app's folder (Railway builds app/ on its own), so its code loads only when tests run
+const { CG_MARKETS, CROWN_TOP_N } = await import(new URL('../../../keeper/src/cg/markets.ts', import.meta.url).href)
 
 const HK = 'HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF'
 const GT = 'GTHKH8s82ZR8GTSFZ1dUu6wfdxhy59wpMShxzG5zjiPm'
