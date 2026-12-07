@@ -1,11 +1,14 @@
 // The wallet corner (top right): Connect wallet -> Sign in to play -> your money in play, which opens the money panel
-// (add / take out, per currency). Every action says what's happening and ends with a link to the transaction.
+// (add / take out, per currency, and the play key). Every action says what's happening and ends with a link to the
+// transaction. PLAN 16: the play key (lib/playkey.ts) is the player; the wallet only signs the sign-in message and
+// plain transfers into the play key, so Phantom never sees a transaction it can't test-run.
 import { useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
 import { useWalletModal } from '@solana/wallet-adapter-react-ui'
 import { amount, type Currency } from './lib/currency'
 import { Link } from './Link'
 import { aliasFor } from './lib/names'
+import { toUnits } from './lib/tx'
 import type { Player } from './lib/usePlayer'
 
 export function Status({ p }: { p: Player }) {
@@ -15,23 +18,46 @@ export function Status({ p }: { p: Player }) {
     <p className={`txstatus ${b.kind}`} role="status" aria-live="polite">
       {b.kind === 'wallet' && <>Waiting for your wallet: {b.what}…</>}
       {b.kind === 'confirming' && <>Confirming: {b.what}…</>}
-      {b.kind === 'done' && <>Done: {b.what}. <a href={b.link} target="_blank" rel="noreferrer">See it on chain</a></>}
+      {b.kind === 'done' && <>Done: {b.what}.{b.link && <> <a href={b.link} target="_blank" rel="noreferrer">See it on chain</a></>}</>}
       {b.kind === 'error' && <>{b.message}</>}
       {(b.kind === 'done' || b.kind === 'error') && <button className="txclose" aria-label="Dismiss" onClick={p.clearBusy}>×</button>}
     </p>
   )
 }
 
-/** What the wallet will actually pay or get, in plain words, before it pops up (fee included). */
+const sol = (lamports: bigint) => amount(Number(lamports) / 1e9, 'SOL')
+
+/** What the wallet will actually pay or get, in plain words, before it pops up. */
 function costLine(p: Player, cur: Currency, text: string, adding: boolean): string | null {
-  const v = Number(text)
-  if (!text || !Number.isFinite(v) || v <= 0) return null
-  const firstAdd = adding && !p.money[cur].onRollup
-  if (firstAdd) return `You pay ${amount(v, cur)}. No transfer fee on your first add.`
-  const fee = p.feeSol
-  if (adding) return cur === 'SOL' ? `You pay ${amount(v + fee, 'SOL')}: ${amount(v, 'SOL')} plus the ${fee} SOL transfer fee.` : `You pay ${amount(v, cur)} plus a ${fee} SOL transfer fee.`
-  if (cur === 'SOL' && v <= fee) return `The ${fee} SOL transfer fee is more than ${amount(v, 'SOL')}. Take out more at once.`
-  return `${amount(v, cur)} lands in your wallet. The ${fee} SOL transfer fee comes from your wallet.`
+  const units = toUnits(text, cur)
+  if (!units || units <= 0n) return null
+  const v = amount(Number(units) / (cur === 'SOL' ? 1e9 : 1e6), cur)
+  if (!adding) {
+    const top = p.outCost()
+    return top > 0n ? `${v} lands in your wallet. Your wallet covers the ${p.feeSol} SOL transfer fee.` : `${v} lands in your wallet. The ${p.feeSol} SOL transfer fee comes from your play key.`
+  }
+  const plan = p.addCost(cur, units)
+  if (!plan) return null
+  const first = !p.money[cur].onRollup
+  const fees = cur === 'SOL' ? plan.lamports - units : plan.lamports
+  if (cur === 'SOL') {
+    if (first) return `You pay ${sol(plan.lamports)}: ${v} into the game and ${sol(fees)} to set up your seat. What the set-up doesn't use stays in your play key.`
+    return fees > 0n ? `You pay ${sol(plan.lamports)}: ${v} plus ${sol(fees)} for the ${p.feeSol} SOL transfer fee.` : `You pay ${v}. The ${p.feeSol} SOL transfer fee comes from your play key.`
+  }
+  return fees > 0n ? `You pay ${v} and ${sol(fees)} for fees${first ? ' and your seat' : ''}.` : `You pay ${v}. The fees come from your play key.`
+}
+
+/** The play key: who it is, what it holds on Solana, and one button to send all of that home. */
+function PlayKey({ p, working }: { p: Player; working: boolean }) {
+  const usdc = p.money.USDC.held
+  const worth = p.keyLamports > p.txFeeLamports || usdc > 0n
+  return (
+    <div className="mp-key">
+      <p>Your play key signs your bets, so no wallet popups. On Solana it holds <b className="mono">{sol(p.keyLamports)}</b>{usdc > 0n && <> and <b className="mono">{amount(Number(usdc) / 1e6, 'USDC')}</b></>}.</p>
+      {worth && <button className="mp-go ghost" disabled={working} onClick={() => void p.sendHome()}>Send it all to my wallet</button>}
+      <p className="why">The key lives in this tab only. Signing in again brings it back. Anyone with it could spend your game money, so only sign in on app.twofaced.fun.</p>
+    </div>
+  )
 }
 
 function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; network: string; onClose: () => void }) {
@@ -46,7 +72,7 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
     <div className="moneypanel" role="dialog" aria-label={`Your ${cur}`}>
       <div className="mp-head">
         {p.address ? <Link to={{ page: 'player', wallet: p.address }} className="mp-me" onGo={onClose} title="Your profile: every round, won or lost">{aliasFor(p.address)} · profile</Link> : null}
-        <span className="mono dim">{p.address ? `${p.address.slice(0, 4)}…${p.address.slice(-4)}` : ''}</span>
+        <span className="mono dim" data-playkey={p.address ?? ''} title="Your play key">{p.address ? `${p.address.slice(0, 4)}…${p.address.slice(-4)}` : ''}</span>
         <button className="txclose" aria-label="Close" onClick={onClose}>×</button>
       </div>
       <div className="mp-bal">
@@ -55,7 +81,7 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
       </div>
       {p.parked.map((x) => (
         <div className="mp-parked" key={x.meta} role="alert">
-          <p><b className="mono">{amount(x.amount, x.currency)}</b> did not reach the game. It is safe on Solana and only your wallet can get it.</p>
+          <p><b className="mono">{amount(x.amount, x.currency)}</b> did not reach the game. It is safe on Solana and only you can get it.</p>
           <button className="mp-go" disabled={working} onClick={() => void p.recover(x)}>Send it back to my wallet</button>
         </div>
       ))}
@@ -64,7 +90,6 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
         <button className="mp-go" disabled={working || !inText}>Add</button>
       </form>
       {addCost && <p className="why">{addCost}</p>}
-      {p.joined === false && <p className="why">Your first add also sets up your seat. One time, under 0.01 SOL.</p>}
       <form className="mp-row" onSubmit={(e) => { e.preventDefault(); void p.withdraw(cur, outText, false) }}>
         <label><span className="k">Take out</span><input inputMode="decimal" placeholder="amount" value={outText} onChange={(e) => setOut(e.target.value)} /></label>
         <button className="mp-go ghost" disabled={working || !outText || !m.onRollup}>Take out</button>
@@ -72,6 +97,7 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
       </form>
       {outCost && <p className="why">{outCost}</p>}
       <p className="why">Take out any time, even with a bet riding. It lands in seconds{cur === 'SOL' ? ' as plain SOL' : ''}. After your first add, each add or take-out has a {p.feeSol} SOL transfer fee (MagicBlock's).</p>
+      <PlayKey p={p} working={working} />
       {network !== 'mainnet' && <p className="why">Devnet. Need test SOL? <a href="https://faucet.solana.com" target="_blank" rel="noreferrer">faucet.solana.com</a></p>}
       <Status p={p} />
       <button className="mp-off" onClick={() => void disconnect()}>Disconnect</button>
@@ -88,7 +114,7 @@ export function WalletBar({ p, cur, network }: { p: Player; cur: Currency; netwo
     return (
       <div className="signin">
         <button className="wallet" onClick={() => void p.signIn()} disabled={p.busy.kind === 'wallet'}>{p.busy.kind === 'wallet' ? 'Check your wallet…' : 'Sign in to play'}</button>
-        <span className="why">Proves the wallet is yours. It can't move funds.</span>
+        <span className="why">You sign one message. It makes your play key. Nothing moves.</span>
         {p.busy.kind === 'error' && <Status p={p} />}
       </div>
     )

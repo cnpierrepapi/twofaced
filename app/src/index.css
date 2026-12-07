@@ -67,6 +67,10 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .mp-parked { border: 1px solid var(--gold); border-radius: 2px; padding: 10px 12px; margin: 4px 0 10px; display: flex; flex-direction: column; gap: 8px; }
 .mp-parked p { margin: 0; font-size: 13px; line-height: 1.4; }
 .mp-parked .mp-go { align-self: flex-start; }
+.mp-key { border-left: 3px solid var(--up); background: var(--panel2); border-radius: 2px; padding: 9px 12px; margin: 12px 0 4px; display: flex; flex-direction: column; gap: 8px; }
+.mp-key > p:first-child { margin: 0; font-size: 13px; line-height: 1.4; }
+.mp-key .mp-go { align-self: flex-start; }
+.mp-key .why { margin: 0; font-size: 12px; }
 .wallet .dot { color: var(--gold); }
 .mp-off { margin-top: 10px; background: none; border: 0; color: var(--dim); font-size: 12.5px; text-decoration: underline; cursor: pointer; padding: 6px 0; }
 .txstatus { margin: 10px 0 0; font-size: 13px; padding: 9px 10px; border-radius: 2px; background: var(--panel2); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

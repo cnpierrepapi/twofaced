@@ -4,6 +4,9 @@
 # each), a bluff + LIAR call, a take-out WITH the bet riding, take out all, come back and add again. Every add and
 # take-out is checked against the wallet's lamports on Solana, exact to the lamport. With a third argument (a wallet
 # with money parked on an unmerged shuttle) it also tests the Recover box. Screenshots go to shots/wallet/.
+# PLAN 16 play key: the wallet signs ONE message at sign-in and plain transfers into the play key (one per add, a fee
+# top-up on take-out only when the play key is short); bets, call-outs and "send it all home" ask the wallet nothing.
+# Every wallet and play key balance is checked to the lamport against lib/playkey.ts's formulas.
 # Nothing here ever prints key material.
 #
 #   python e2e/wallet_flow.py http://localhost:8790 <fresh wallet key.json> [<wallet with parked money key.json>]
@@ -32,8 +35,8 @@ def use_key(path):
     secret = bytes(json.load(open(path)))  # 64 bytes: seed + public key
     W.sk = Ed25519PrivateKey.from_private_bytes(secret[:32]); W.pub = secret[32:]; W.address = b58(W.pub)
 
-def lamports():
-    req = urllib.request.Request(RPC, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getBalance", "params": [W.address, {"commitment": "confirmed"}]}).encode(), headers={"content-type": "application/json", "user-agent": "Mozilla/5.0 (e2e test)"})
+def lamports(addr=None):
+    req = urllib.request.Request(RPC, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getBalance", "params": [addr or W.address, {"commitment": "confirmed"}]}).encode(), headers={"content-type": "application/json", "user-agent": "Mozilla/5.0 (e2e test)"})
     for i in range(5):
         try: return json.load(urllib.request.urlopen(req, timeout=20))["result"]["value"]
         except Exception: time.sleep(2 * (i + 1))
@@ -48,7 +51,9 @@ def compact(buf: bytes, i: int):
         b = buf[i]; i += 1; n |= (b & 0x7F) << shift; shift += 7
         if not b & 0x80: return n, i
 
+SIGNS = [0]  # transactions the wallet was asked to sign
 def sign_tx(b64: str) -> str:
+    SIGNS[0] += 1
     tx = bytearray(base64.b64decode(b64))
     nsig, i = compact(tx, 0)
     msg = bytes(tx[i + 64 * nsig:])
@@ -155,7 +160,7 @@ def take_out(page, amt, label):
     else:
         panel_form(page, 1).locator("input").fill(str(amt))
         cost = " ".join(page.locator(".moneypanel .why").all_inner_texts())
-        check("0.003 SOL transfer fee comes from your wallet" in cost, f"{label}: the fee line is shown before signing")
+        check("lands in your wallet" in cost and "0.003 SOL transfer fee" in cost, f"{label}: the fee line is shown before signing: {cost[:90]!r}")
         panel_form(page, 1).get_by_role("button", name="Take out").click()
     s = wait_status(page, "take out SOL", 180); check("Done" in s, f"{label}: {s[:120]}")
     if amt != "all": panel_form(page, 1).locator("input").fill("")
@@ -187,72 +192,91 @@ def open_page(b, key, vp=None):
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    # ---------------- main flow on a fresh wallet
+    # ---------------- main flow on a fresh wallet (PLAN 16 play key)
+    SETUP, RESERVE, TX = 9_500_000, 1_000_000, 5_000   # lib/playkey.ts
     ctx, page = open_page(b, KEY)
     money_open(page)
+    PK = page.locator(".mp-head [data-playkey]").get_attribute("data-playkey")
+    check(bool(PK) and PK != W.address, f"sign-in made a play key that is not the wallet ({(PK or '')[:6]})")
     page.screenshot(path=f"{OUT}/1-money-fresh.png")
-    l0 = lamports()
-    add(page, 0.03, "No transfer fee on your first add", "first add 0.03 SOL (no shuttle)")
-    l1 = lamports(); spent = l0 - l1 - 30_000_000
-    check(0 <= spent < 10_000_000, f"first add: wallet paid 0.03 SOL + {spent} lamports of one-time set-up (seat, accounts, tx fees)")
-    wait_in_play(page, 0.03, "first add")
 
-    l = lamports()
+    def add_exact(amt, word, label, first=False):
+        units = round(amt * 1e9); l, k0, n0 = lamports(), lamports(PK), SIGNS[0]
+        pay = units + (SETUP + RESERVE - k0 if first else max(0, FEE + TX + RESERVE - k0))
+        add(page, amt, word, label)
+        wait_lamports(l - pay - TX, f"{label}: wallet paid exactly {pay} + the tx fee")
+        check(SIGNS[0] - n0 == 1, f"{label}: wallet signed {SIGNS[0] - n0} transaction (want 1)")
+        k1 = lamports(PK); check(k1 >= RESERVE, f"{label}: play key kept its reserve ({k1} lamports)")
+
+    def out_exact(amt, label):
+        l, k0, n0 = lamports(), lamports(PK), SIGNS[0]
+        units = round((in_play(page) if amt == "all" else amt) * 1e9)
+        top = max(0, FEE + 2 * TX + RESERVE - k0)
+        take_out(page, amt, label)
+        wait_lamports(l + units - top - (TX if top else 0), f"{label}: wallet got {units} minus a fee top-up of {top}")
+        check(SIGNS[0] - n0 == (1 if top else 0), f"{label}: wallet signed {SIGNS[0] - n0} (want {1 if top else 0})")
+
+    add_exact(0.03, "set up your seat", "first add 0.03 SOL", first=True)
+    wait_in_play(page, 0.03, "first add")
     page.screenshot(path=f"{OUT}/2-after-first-add.png")
     panel_form(page, 0).locator("input").fill("0.01"); time.sleep(0.3)
     page.screenshot(path=f"{OUT}/3-fee-before-add.png")
-    add(page, 0.01, "plus the 0.003 SOL transfer fee", "second add 0.01 SOL (shuttle)")
-    wait_lamports(l - 10_000_000 - FEE - TXFEE, "second add: 0.01 + 0.003 fee + tx fee")
+    add_exact(0.01, "You pay", "second add 0.01 SOL (shuttle)")
     wait_in_play(page, 0.04, "second add")
-
-    l = lamports()
-    take_out(page, 0.01, "take out 0.01 before betting (shuttle)")
-    wait_lamports(l + 10_000_000 - FEE - TXFEE, "take-out 0.01: lands as plain SOL, minus fee + tx fee")
+    out_exact(0.01, "take out 0.01 before betting (shuttle)")
     wait_in_play(page, 0.03, "take-out 0.01")
     money_close(page)
 
-    # place a bluff on the first SOL table that is taking bets, then call someone out
+    # place a bluff on the first SOL table that is taking bets, then call someone out: no wallet popups at all
     page.get_by_role("button", name="Place your bluff").first.click()
     panel = page.locator(".betpanel").first
-    # every market names its sides (OVER/UNDER, HOLDS/FALLS, ...): real = side 1, public call = side 2 (a bluff)
     panel.get_by_role("radiogroup", name="Real side").get_by_role("radio").first.click()
     panel.get_by_role("radiogroup", name="Your call").get_by_role("radio").last.click()
     panel.locator(".chip").first.click()
     chip = panel.locator(".chip").first.inner_text()
-    clear_status(page)
+    clear_status(page); n0 = SIGNS[0]
     panel.locator("button.place").click()
     s = wait_status(page, "place your bluff", 120); check("Done" in s, f"place your bluff ({chip}): {s[:120]}")
+    check(SIGNS[0] == n0, f"bet: wallet signed {SIGNS[0] - n0} (want 0)")
     time.sleep(3)
     page.screenshot(path=f"{OUT}/4-bet-in.png")
-    # the table opens by itself once the bet shows in its roster (live feed, a few seconds)
     liar = page.locator("button.act.liar:not([disabled])").first
     t0 = time.time()
     while time.time() - t0 < 30 and not liar.count(): time.sleep(1)
     check(page.locator(".table-exp.open").count() > 0, f"the table opened by itself after the bet ({int(time.time() - t0)} s)")
     if liar.count():
+        n0 = SIGNS[0]
         clear_status(page); liar.click(); s = wait_status(page, "call LIAR", 90); check("Done" in s, f"call LIAR: {s[:120]}")
+        check(SIGNS[0] == n0, f"call LIAR: wallet signed {SIGNS[0] - n0} (want 0)")
     else: check(False, "call LIAR: no enabled LIAR button (table may be empty)")
 
-    # with the bet riding: take-out works now (the game account never leaves the rollup)
-    money_open(page)
-    time.sleep(2)
+    money_open(page); time.sleep(2)
     before = in_play(page)
-    l = lamports()
-    take_out(page, 0.005, "take out 0.005 WITH the bet riding")
-    wait_lamports(l + 5_000_000 - FEE - TXFEE, "take-out with bet riding")
+    out_exact(0.005, "take out 0.005 WITH the bet riding")
     if before is not None: wait_in_play(page, round(before - 0.005, 9), "take-out with bet riding")
     page.screenshot(path=f"{OUT}/5-out-with-bet.png")
-
-    l = lamports(); have = in_play(page)
-    take_out(page, "all", "take out ALL")
-    if have is not None: wait_lamports(l + round(have * 1e9) - FEE - TXFEE, "take out all")
+    out_exact("all", "take out ALL")
     wait_in_play(page, 0, "take out all")
-
-    l = lamports()
-    add(page, 0.01, "plus the 0.003 SOL transfer fee", "come back: add 0.01 again (shuttle)")
-    wait_lamports(l - 10_000_000 - FEE - TXFEE, "come back add")
+    add_exact(0.01, "You pay", "come back: add 0.01 again (shuttle)")
     wait_in_play(page, 0.01, "come back add")
     page.screenshot(path=f"{OUT}/6-came-back.png")
+
+    # everything the play key holds on Solana goes home; the play key ends at exactly 0
+    time.sleep(3)
+    l, k0, n0 = lamports(), lamports(PK), SIGNS[0]
+    clear_status(page)
+    page.locator(".mp-key").get_by_role("button", name="Send it all to my wallet").click()
+    s = wait_status(page, "send it all", 90); check("Done" in s, f"send it all home: {s[:120]}")
+    wait_lamports(l + k0 - TX, f"send it all home: wallet got the play key's {k0} less its own fee")
+    check(lamports(PK) == 0 and SIGNS[0] == n0, f"send it all home: play key at {lamports(PK)} lamports, wallet signed {SIGNS[0] - n0}")
+    page.screenshot(path=f"{OUT}/6b-sent-home.png")
+    ctx.close()
+
+    # sign in again in a new tab: the same play key comes back from the same message
+    ctx, page = open_page(b, KEY)
+    money_open(page)
+    check(page.locator(".mp-head [data-playkey]").get_attribute("data-playkey") == PK, "new tab, same wallet: the same play key")
+    wait_in_play(page, 0.01, "new tab: the 0.01 SOL in play is still there")
     ctx.close()
 
     # ---------------- recover money parked on an unmerged shuttle
