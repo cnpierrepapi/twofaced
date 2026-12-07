@@ -4,8 +4,10 @@
 //! Players may challenge other players' calls (LIE or TRUE). At settlement:
 //!
 //! 1. Pari-mutuel payout: winners split the pot minus the fee, in proportion to their amounts.
-//!    The fee is `fee_bps` of the pot, capped at the losing side's total so a winner never
-//!    loses part of their stake to the fee.
+//!    The fee is `fee_bps` of the winnings (the losing side's total), rounded down. It can never
+//!    exceed what was lost, so a winner never loses stake to it, and a lopsided round still pays
+//!    its winners (his call 7 Dec: the old 3%-of-the-pot rule took the whole losing side when it
+//!    was small, and winners got nothing).
 //! 2. Profit = payout - amount (0 if the bet lost, or the round is void).
 //! 3. Challenges move profit only, worked out from the step-2 profits before anything moves:
 //!    whoever read a player right, and whoever that player read wrong, share that player's
@@ -237,7 +239,7 @@ pub fn settle(
                 Side::Up => (real_up, real_down),
                 Side::Down => (real_down, real_up),
             };
-            let fee = (pot * fee_bps as u128 / BPS as u128).min(losing);
+            let fee = losing * fee_bps as u128 / BPS as u128;
             let net = pot - fee;
             let payouts = bets
                 .iter()

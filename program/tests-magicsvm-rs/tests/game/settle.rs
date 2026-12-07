@@ -42,20 +42,20 @@ fn t26_winning_side_with_no_real_money_is_void_with_full_refunds() {
 }
 
 #[test]
-fn t27_winners_split_the_pot_minus_three_percent() {
+fn t27_winners_split_the_pot_minus_three_percent_of_the_winnings() {
     let mut g = Game::new();
     let ps = g.players(3, 100 * USD);
     let plans = [plan(UP, UP, 30 * USD), plan(DOWN, UP, 10 * USD), plan(DOWN, DOWN, 60 * USD)];
     g.play_round(&ps, &plans, &[], LINE, LINE + 1);
-    // pot 100, fee 3, net 97: A 30/40 = 72.75, B 10/40 = 24.25, C 0
+    // pot 100, losing side 60, fee 1.80, net 98.20: A 30/40 = 73.65, B 10/40 = 24.55, C 0
     let slot = g.slot();
-    assert_eq!((slot.real_up, slot.real_down, slot.fee, slot.dust), (40 * USD, 60 * USD, 3 * USD, 0));
+    assert_eq!((slot.real_up, slot.real_down, slot.fee, slot.dust), (40 * USD, 60 * USD, 1_800_000, 0));
     let pool = g.pool();
-    assert_eq!(&pool.final_payout[..3], &[72_750_000, 24_250_000, 0]);
-    assert_eq!(&pool.profit[..3], &[42_750_000, 14_250_000, 0]);
+    assert_eq!(&pool.final_payout[..3], &[73_650_000, 24_550_000, 0]);
+    assert_eq!(&pool.profit[..3], &[43_650_000, 14_550_000, 0]);
     g.pay_all();
-    assert_eq!(g.usdc_of(&ps[0].pubkey()), 70 * USD + 72_750_000);
-    assert_eq!(g.usdc_of(&ps[1].pubkey()), 90 * USD + 24_250_000);
+    assert_eq!(g.usdc_of(&ps[0].pubkey()), 70 * USD + 73_650_000);
+    assert_eq!(g.usdc_of(&ps[1].pubkey()), 90 * USD + 24_550_000);
     assert_eq!(g.usdc_of(&ps[2].pubkey()), 40 * USD);
 }
 
@@ -99,7 +99,8 @@ fn t29_t41_settle_once_pay_once_and_never_before_settle() {
     expect_ok(g.try_pay(0), "pay");
     expect_code(g.try_pay(0), code::ALREADY_PAID);
     let after_one = g.usdc_of(&ps[0].pubkey());
-    assert_eq!(after_one, 40 * USD + 38_800_000);
+    // UP $10 beat DOWN $30: fee 0.90 (3% of 30), the winner gets 39.10
+    assert_eq!(after_one, 40 * USD + 39_100_000);
 }
 
 #[test]

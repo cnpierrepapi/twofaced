@@ -26,33 +26,33 @@ fn assert_conserved(s: &Settlement) {
 
 #[test]
 fn up_wins_pays_the_up_side_minus_fee() {
-    // pot 200, losing side 100, fee 3% of 200 = 6, net 194, A alone on UP gets it all.
+    // pot 200, losing side 100, fee 3% of the winnings (100) = 3, net 197, A alone on UP gets it all.
     let bets = [bet(100, Side::Up, Side::Up), bet(50, Side::Down, Side::Down), bet(50, Side::Down, Side::Up)];
     let s = settle(&bets, &[], Outcome::Up, FEE).unwrap();
     assert_eq!(s.winner, Some(Side::Up));
     assert_eq!(s.pot, 200);
-    assert_eq!(s.fee, 6);
+    assert_eq!(s.fee, 3);
     assert_eq!(s.dust, 0);
     assert_eq!((s.real_up, s.real_down), (100, 100));
-    assert_eq!(finals(&s), vec![194, 0, 0]);
-    assert_eq!(s.bets[0].profit, 94);
+    assert_eq!(finals(&s), vec![197, 0, 0]);
+    assert_eq!(s.bets[0].profit, 97);
     assert_eq!(s.bets[1].profit, 0);
     assert_conserved(&s);
 }
 
 #[test]
 fn down_wins_splits_by_amount() {
-    // pot 800, losing side 400, fee 24, net 776 split 1:3 between the DOWN bets → 194 and 582.
+    // pot 800, losing side 400, fee 12, net 788 split 1:3 between the DOWN bets → 197 and 591.
     let bets = [bet(100, Side::Down, Side::Down), bet(300, Side::Down, Side::Up), bet(400, Side::Up, Side::Up)];
     let s = settle(&bets, &[], Outcome::Down, FEE).unwrap();
-    assert_eq!(s.fee, 24);
-    assert_eq!(finals(&s), vec![194, 582, 0]);
+    assert_eq!(s.fee, 12);
+    assert_eq!(finals(&s), vec![197, 591, 0]);
     assert_conserved(&s);
 }
 
 #[test]
 fn everyone_on_the_winning_side_just_gets_their_stake_back() {
-    // No losing money: the fee cap makes the fee 0 and nobody profits.
+    // No losing money: no winnings, so no fee, and nobody profits.
     let bets = [bet(100, Side::Down, Side::Down), bet(300, Side::Down, Side::Up)];
     let s = settle(&bets, &[], Outcome::Down, FEE).unwrap();
     assert_eq!(s.winner, Some(Side::Down));
@@ -81,13 +81,35 @@ fn rounding_dust_goes_to_treasury_and_never_shorts_a_winner_by_a_unit() {
 }
 
 #[test]
-fn fee_is_capped_at_the_losing_side() {
-    // pot 1010; 3% = 30 but only 10 was lost, so the fee is 10 and the winner keeps the stake.
+fn a_lopsided_round_still_pays_the_winners() {
+    // His devnet round, 7 Dec (Crown 19): 0.515 SOL won against 0.0135 lost. The old rule (3% of the pot,
+    // capped at the losing side) took all 0.0135 and paid the winners nothing. Now the fee is 3% of the
+    // winnings: 405,000 lamports, and the winner keeps 13,095,000 of the 13,500,000 won.
+    let bets = [bet(515_000_000, Side::Up, Side::Down), bet(13_500_000, Side::Down, Side::Down)];
+    let s = settle(&bets, &[], Outcome::Up, FEE).unwrap();
+    assert_eq!(s.fee, 405_000);
+    assert_eq!(finals(&s), vec![528_095_000, 0]);
+    assert_eq!(s.bets[0].profit, 13_095_000);
+    assert_conserved(&s);
+}
+
+#[test]
+fn the_fee_rounds_down_so_tiny_winnings_pay_none() {
+    // 3% of 10 units is 0.3 units: the fee is 0, the winner keeps all 10.
     let bets = [bet(1000, Side::Up, Side::Up), bet(10, Side::Down, Side::Down)];
     let s = settle(&bets, &[], Outcome::Up, FEE).unwrap();
-    assert_eq!(s.fee, 10);
-    assert_eq!(finals(&s), vec![1000, 0]);
-    assert_eq!(s.bets[0].profit, 0);
+    assert_eq!(s.fee, 0);
+    assert_eq!(finals(&s), vec![1010, 0]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn the_fee_is_never_more_than_the_winnings() {
+    // even a 100% fee takes only what the losing side put in: winners never lose stake to it
+    let bets = [bet(500, Side::Up, Side::Up), bet(40, Side::Down, Side::Down)];
+    let s = settle(&bets, &[], Outcome::Up, BPS).unwrap();
+    assert_eq!(s.fee, 40);
+    assert_eq!(finals(&s), vec![500, 0]);
     assert_conserved(&s);
 }
 
@@ -126,7 +148,7 @@ fn fee_over_100_percent_is_rejected() {
 // ---- challenges through the full settle --------------------------------------------------
 
 // A and B both really bet DOWN (100 each), C bet UP (200). DOWN wins.
-// pot 400, fee 12, net 388 → A and B get 194 each (profit 94 each), C gets 0.
+// pot 400, losing side 200, fee 6, net 394 → A and B get 197 each (profit 97 each), C gets 0.
 fn two_winners(b_bluffs: bool) -> [BetIn; 3] {
     [
         bet(100, Side::Down, Side::Down),
@@ -138,24 +160,24 @@ fn two_winners(b_bluffs: bool) -> [BetIn; 3] {
 #[test]
 fn right_read_takes_the_targets_profit() {
     let s = settle(&two_winners(true), &[ch(0, 1, true)], Outcome::Down, FEE).unwrap();
-    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 94 }]);
-    assert_eq!(finals(&s), vec![288, 100, 0]);
+    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 97 }]);
+    assert_eq!(finals(&s), vec![294, 100, 0]);
     assert_conserved(&s);
 }
 
 #[test]
 fn wrong_read_gives_the_challengers_profit_to_the_target() {
     let s = settle(&two_winners(false), &[ch(0, 1, true)], Outcome::Down, FEE).unwrap();
-    assert_eq!(s.challenges, vec![ChallengeResult { right: false, moved: 94 }]);
-    assert_eq!(finals(&s), vec![100, 288, 0]);
+    assert_eq!(s.challenges, vec![ChallengeResult { right: false, moved: 97 }]);
+    assert_eq!(finals(&s), vec![100, 294, 0]);
     assert_conserved(&s);
 }
 
 #[test]
 fn reading_someone_true_correctly_also_pays() {
     let s = settle(&two_winners(false), &[ch(0, 1, false)], Outcome::Down, FEE).unwrap();
-    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 94 }]);
-    assert_eq!(finals(&s), vec![288, 100, 0]);
+    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 97 }]);
+    assert_eq!(finals(&s), vec![294, 100, 0]);
 }
 
 #[test]
@@ -163,7 +185,7 @@ fn a_loser_risks_nothing_so_wins_nothing_but_the_read_still_counts() {
     // C (lost, profit 0) reads B's bluff right: the share is capped at C's own profit, 0.
     let s = settle(&two_winners(true), &[ch(2, 1, true)], Outcome::Down, FEE).unwrap();
     assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 0 }]);
-    assert_eq!(finals(&s), vec![194, 194, 0]);
+    assert_eq!(finals(&s), vec![197, 197, 0]);
     assert_conserved(&s);
 }
 

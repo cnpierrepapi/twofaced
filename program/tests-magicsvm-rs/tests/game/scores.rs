@@ -4,7 +4,7 @@ use crate::common::*;
 use solana_signer::Signer;
 
 /// A UP/UP $10 (honest, loses), B says UP backs DOWN $10 (bluff, wins), C DOWN/DOWN $10 (honest, wins),
-/// D says DOWN backs UP $10 (bluff, loses). DOWN wins: B and C get 19.40.
+/// D says DOWN backs UP $10 (bluff, loses). DOWN wins: B and C get 19.70.
 /// Challenges: C calls B a LIE (right), A calls C a LIE (wrong), D calls B TRUE (wrong).
 fn scored_round() -> (Game, Vec<solana_keypair::Keypair>) {
     let mut g = Game::new();

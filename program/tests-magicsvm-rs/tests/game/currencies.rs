@@ -135,7 +135,7 @@ fn t65_profit_is_counted_per_currency() {
     let other = g.player(50 * USD);
     g.deposit_token(&other, &wsol, LAMPORTS, false);
 
-    // USDC round: I win $10 (other loses $10, fee 3% of $20 capped at the losing side)
+    // USDC round: I win $10 (other loses $10, fee 3% of the $10 won)
     g.use_table(SLOT_ID);
     let usdc_plans = [plan(UP, UP, 10 * USD), plan(DOWN, DOWN, 10 * USD)];
     g.play_round(&[me.insecure_clone(), other.insecure_clone()], &usdc_plans, &[], LINE, LINE + 1);

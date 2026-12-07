@@ -6,7 +6,7 @@ use solana_keypair::Keypair;
 use solana_signer::Signer;
 
 /// A UP/UP $10, B says UP but backs DOWN $10, C DOWN/DOWN $10, D UP/UP $10. DOWN wins:
-/// pot 40, fee 1.20, B and C get 19.40 each (profit 9.40), A and D get 0.
+/// pot 40, losing side 20, fee 0.60 (3% of the winnings), B and C get 19.70 each (profit 9.70), A and D get 0.
 fn base_plans() -> [Plan; 4] {
     [plan(UP, UP, 10 * USD), plan(UP, DOWN, 10 * USD), plan(DOWN, DOWN, 10 * USD), plan(UP, UP, 10 * USD)]
 }
@@ -71,39 +71,39 @@ fn t32_challenge_rules() {
 
 #[test]
 fn t33_a_right_read_takes_the_targets_profit() {
-    // C (winner, profit 9.40) calls B's UP a LIE: right, so C takes B's 9.40
+    // C (winner, profit 9.70) calls B's UP a LIE: right, so C takes B's 9.70
     let ch = [(2, 1, true)];
     let (g, _) = play(&base_plans(), &ch, LINE - 1);
     let pool = g.pool();
-    assert_eq!(&pool.final_payout[..4], &[0, 10 * USD, 28_800_000, 0]);
-    assert_eq!((pool.challenge_right[2][0], pool.challenge_moved[2][0]), (1, 9_400_000));
+    assert_eq!(&pool.final_payout[..4], &[0, 10 * USD, 29_400_000, 0]);
+    assert_eq!((pool.challenge_right[2][0], pool.challenge_moved[2][0]), (1, 9_700_000));
     assert_matches_math(&g, &base_plans(), &ch, LINE - 1);
 }
 
 #[test]
 fn t34_a_wrong_read_gives_your_profit_to_the_target() {
-    // B (winner, profit 9.40) calls C's honest DOWN a LIE: wrong, so C takes B's 9.40
+    // B (winner, profit 9.70) calls C's honest DOWN a LIE: wrong, so C takes B's 9.70
     let ch = [(1, 2, true)];
     let (g, _) = play(&base_plans(), &ch, LINE - 1);
     let pool = g.pool();
-    assert_eq!(&pool.final_payout[..4], &[0, 10 * USD, 28_800_000, 0]);
-    assert_eq!((pool.challenge_right[1][0], pool.challenge_moved[1][0]), (0, 9_400_000));
+    assert_eq!(&pool.final_payout[..4], &[0, 10 * USD, 29_400_000, 0]);
+    assert_eq!((pool.challenge_right[1][0], pool.challenge_moved[1][0]), (0, 9_700_000));
     assert_matches_math(&g, &base_plans(), &ch, LINE - 1);
 }
 
-/// X says UP, backs DOWN $40; Y DOWN $30; Z DOWN $10; W UP $20. DOWN wins: pot 100, fee 3, net 97.
-/// X gets 48.50 (profit 8.50), Y 36.375 (6.375), Z 12.125 (2.125).
+/// X says UP, backs DOWN $40; Y DOWN $30; Z DOWN $10; W UP $20. DOWN wins: pot 100, losing side 20, fee 0.60, net 99.40.
+/// X gets 49.70 (profit 9.70), Y 37.275 (7.275), Z 12.425 (2.425).
 fn three_readers() -> [Plan; 4] {
     [plan(UP, DOWN, 40 * USD), plan(DOWN, DOWN, 30 * USD), plan(DOWN, DOWN, 10 * USD), plan(UP, UP, 20 * USD)]
 }
 
 #[test]
 fn t35_right_readers_split_a_profit_by_bet_size() {
-    // Y and Z both call X a LIE: X's 8.50 splits 30:10 → Y 6.375, Z 2.125. X keeps exactly the stake.
+    // Y and Z both call X a LIE: X's 9.70 splits 30:10 → Y 7.275, Z 2.425. X keeps exactly the stake.
     let ch = [(1, 0, true), (2, 0, true)];
     let (g, _) = play(&three_readers(), &ch, LINE - 1);
     let pool = g.pool();
-    assert_eq!(&pool.final_payout[..4], &[40 * USD, 42_750_000, 14_250_000, 0]);
+    assert_eq!(&pool.final_payout[..4], &[40 * USD, 44_550_000, 14_850_000, 0]);
     assert_matches_math(&g, &three_readers(), &ch, LINE - 1);
 }
 
@@ -128,7 +128,7 @@ fn t37_a_claimant_with_no_profit_takes_nothing_but_still_scores_the_read() {
     let (mut g, ps) = play(&base_plans(), &ch, LINE - 1);
     let pool = g.pool();
     assert_eq!((pool.challenge_right[0][0], pool.challenge_moved[0][0]), (1, 0));
-    assert_eq!(&pool.final_payout[..4], &[0, 19_400_000, 19_400_000, 0]);
+    assert_eq!(&pool.final_payout[..4], &[0, 19_700_000, 19_700_000, 0]);
     g.pay_all();
     let a = g.profile(&ps[0].pubkey());
     assert_eq!((a.reads, a.right_reads), (1, 1));
