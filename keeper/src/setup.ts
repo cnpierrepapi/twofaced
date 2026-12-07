@@ -1,9 +1,11 @@
-// TWO FACED game setup: config + all 24 round slots, each created, handed to the private rollup and given its
-// private pool permission. Slots 0-11 = USDC tables (test-USDC on devnet), 12-23 = SOL tables (wrapped SOL); SOL,
-// BTC, WIF x 4 in each set. Bet limits per table: 1 base unit minimum, no maximum (his call 5 Dec).
+// TWO FACED game setup: config + all 40 round tables, each created, handed to the private rollup and given its
+// private pool permission. Tables 0-19 = SOL tables (wrapped SOL), 20-39 = USDC tables (test-USDC on devnet); the five
+// CoinGecko markets x 4 in each set (7 Dec). Bet limits per table: 1 base unit minimum, no maximum (his call 5 Dec).
 // Re-runnable: every step skips what already exists.
 //
 //   NETWORK=devnet npx tsx src/setup.ts            (default: devnet)
+//   ONLY_SLOTS=40 NETWORK=devnet npx tsx src/setup.ts   just these tables (e.g. 40: a test-only table outside the
+//                                                    keeper's 0-39, for the privacy checks; set 2 = USDC)
 //
 // Keys: admin = the deployer (WSL solana config, the program's upgrade authority). The game's keeper and
 // treasury keys live in C:\Users\user\secrets\twofaced\<network>\ (created on first run, never printed).
@@ -168,7 +170,7 @@ async function main() {
   const usdc = new PublicKey(fs.readFileSync(MINT_FILE, "utf8").trim());
   // 7 Dec: set 0 = SOL tables (0-19), set 1 = USDC tables (20-39; test-USDC on devnet)
   const mintOf = (slotId: number) => (setOf(slotId) === 0 ? NATIVE_MINT : usdc);
-  console.log(`test-USDC mint ${usdc.toBase58()} (slots 0-11), wrapped SOL (slots 12-23)`);
+  console.log(`wrapped SOL (tables 0-19), test-USDC mint ${usdc.toBase58()} (tables 20-39)`);
   fs.appendFileSync(LEDGER, `--- setup ${new Date().toISOString()} network=${NETWORK} program=${PROGRAM_ID.toBase58()}\n`);
 
   await ledger("start");
@@ -179,7 +181,9 @@ async function main() {
   await ledger("after treasury on rollup");
   await initConfig();
   await ledger("after init_config");
-  for (const s of SLOT_IDS) await setupSlot(s, mintOf(s));
+  const only = process.env.ONLY_SLOTS ? process.env.ONLY_SLOTS.split(",").map(Number) : null;
+  for (const s of only ?? SLOT_IDS) await setupSlot(s, mintOf(s));
+  if (only) { console.log(`set up only tables ${only.join(", ")}`); return; }
 
   const held = await heldOnBase(mintOf);
   const line = `game accounts on Solana now hold ${held} lamports (${(held / LAMPORTS_PER_SOL).toFixed(6)} SOL), all returned by teardown`;

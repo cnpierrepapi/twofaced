@@ -8,6 +8,11 @@ import { CROWN_TOP_N, RACE_CATEGORIES } from "./markets.js";
 import type { Snapshot } from "./snapshot.js";
 
 export const MEGAFILTER_PATH = "/onchain/pools/megafilter";
+
+/** The time snapshots are stamped with (ms). The keeper sets it to its chain-corrected clock (a dev PC can be
+ * seconds off, which once stamped a lock read 3 s "before" lock time). */
+let clockMs: () => number = () => Date.now();
+export function setSnapshotClock(f: () => number) { clockMs = f; }
 const iso = (unix: number) => new Date(unix * 1000).toISOString();
 
 export function megafilterPages(client: CgClient, query: Record<string, string | number>): PageFetcher {
@@ -18,7 +23,7 @@ type Partial_ = Omit<Snapshot, "market" | "step" | "table">;
 
 /** New Solana pools created in [start, end). */
 export async function readBirths(client: CgClient, start: number, end: number, maxPages?: number): Promise<{ count: number; snap: Partial_ }> {
-  const takenAt = new Date().toISOString();
+  const takenAt = new Date(clockMs()).toISOString();
   const r = await censusWindow(megafilterPages(client, BIRTHS_QUERY), start, end, { maxPages, concurrency: PAGE_CONCURRENCY });
   return {
     count: r.count,
@@ -31,7 +36,7 @@ export async function readBirths(client: CgClient, start: number, end: number, m
 
 /** $100 club: pools created in [classStart, classEnd) with $100+ volume in the last hour, read now. */
 export async function readClub(client: CgClient, classStart: number, classEnd: number): Promise<{ count: number; snap: Partial_ }> {
-  const takenAt = new Date().toISOString();
+  const takenAt = new Date(clockMs()).toISOString();
   const query = { ...CLUB_QUERY, ...clubAgeBand(classStart, classEnd, Math.floor(Date.now() / 1000)) };
   const r = await clubCount(megafilterPages(client, query), classStart, classEnd, { concurrency: PAGE_CONCURRENCY });
   return {
@@ -46,7 +51,7 @@ export async function readClub(client: CgClient, classStart: number, classEnd: n
 
 /** The trending top 3 (Solana, 5 minutes): ids, and their addresses for the program. */
 export async function readCrown(client: CgClient): Promise<{ top: string[]; addresses: string[]; names: string[]; snap: Partial_ }> {
-  const takenAt = new Date().toISOString();
+  const takenAt = new Date(clockMs()).toISOString();
   const body = await client.get(TRENDING_PATH, { ...TRENDING_QUERY });
   const top = trendingTop(body, CROWN_TOP_N);
   const addresses = top.map(poolAddress);
@@ -56,7 +61,7 @@ export async function readCrown(client: CgClient): Promise<{ top: string[]; addr
 
 /** Both race categories' market caps (whole USD). */
 export async function readRace(client: CgClient): Promise<{ a: number; b: number; snap: Partial_ }> {
-  const takenAt = new Date().toISOString();
+  const takenAt = new Date(clockMs()).toISOString();
   const body = await client.get(CATEGORIES_PATH);
   const { a, b } = raceCaps(body);
   // only the two race categories go in the snapshot (the full list is ~400 KB); the rest can't change the result

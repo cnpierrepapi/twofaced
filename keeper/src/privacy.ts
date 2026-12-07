@@ -33,7 +33,9 @@ import {
 } from "./chain.js";
 
 if (NETWORK !== "devnet") throw new Error("privacy tests run on devnet only");
-const SLOT_ID = 20; // Births 1h at a USDC table (test-USDC); an OVER/UNDER round settled on a made-up count
+// table 40: test-only (outside the keeper's tables 0-39, so the keeper never touches its rounds); set 2 = test-USDC,
+// market 0 = Births 1h, an OVER/UNDER round settled here on a made-up count (this script tests privacy, not data)
+const SLOT_ID = 40;
 const LINE = 1_800n;
 const ZERO32 = Buffer.alloc(32);
 const A_AMOUNT = 7n * USD;
@@ -165,7 +167,7 @@ async function bet(p: Keypair, call: number, real: number, amount: bigint, name:
   const b = betPda(SLOT_ID, p.publicKey);
   return send(await er(p), [
     ix("place_bet", Buffer.concat([u8(call), u8(real), u64(amount)]), {
-      player: p.publicKey, config: configPda, slot, pool, bet: b, player_usdc: ata(p.publicKey, mint), slot_usdc: escrow,
+      player: p.publicKey, config: configPda, slot, pool, bet: b, player_tokens: ata(p.publicKey, mint), slot_tokens: escrow,
     }),
     ix("protect_bet", Buffer.alloc(0), { player: p.publicKey, slot, bet: b, bet_permission: permissionPdaFromAccount(b) }),
   ], [p], name);
@@ -186,7 +188,7 @@ async function keeperAt(name: string, args: Buffer, extra: Record<string, Public
 // ------------------------------------------------------------------ main
 
 async function main() {
-  console.log(`network ${NETWORK} program ${PROGRAM_ID.toBase58()} slot ${SLOT_ID} (SOL)`);
+  console.log(`network ${NETWORK} program ${PROGRAM_ID.toBase58()} slot ${SLOT_ID} (test-USDC)`);
   record("programKeyMatchesProgramId", programKey.publicKey.equals(PROGRAM_ID));
   await fund();
   await deposit(A, 50n * USD, "A");
@@ -194,7 +196,18 @@ async function main() {
   await profile(A, "A");
   await profile(B, "B");
 
-  const st = await readSlot(await er(keeper), SLOT_ID);
+  let st = await readSlot(await er(keeper), SLOT_ID);
+  // a round left open by an earlier run that stopped (no bets, past its lock window): settle it as void, close it
+  if (st && statusName(st.status) === "open" && st.player_count === 0 && Date.now() / 1000 > Number(st.lock_ts.toString()) + 61) {
+    const kc = await er(keeper);
+    await send(kc, [ix("settle_round", Buffer.concat([i64(0n), i64(0n), Buffer.alloc(4), ZERO32]), {
+      keeper: keeper.publicKey, config: configPda, slot, pool, pool_permission: poolPermission(SLOT_ID),
+    })], [keeper], "leftover empty round: settle as void");
+    await send(kc, [ix("close_round", Buffer.alloc(0), {
+      keeper: keeper.publicKey, config: configPda, slot, pool, slot_tokens: ata(slot, mint), treasury_tokens: ata(treasury.publicKey, mint),
+    })], [keeper], "leftover empty round: close");
+    st = await readSlot(kc, SLOT_ID);
+  }
   if (!st || statusName(st.status) !== "free") throw new Error(`slot ${SLOT_ID} is not free (${st ? statusName(st.status) : "missing"}): look before going on`);
 
   const sConn = await er(S);
@@ -291,11 +304,11 @@ async function main() {
     const b = betPda(SLOT_ID, p);
     await send(kConn, [ix("pay_out", u8(i), {
       crank: keeper.publicKey, config: configPda, slot, pool, player: p, bet: b,
-      bet_permission: permissionPdaFromAccount(b), player_usdc: ata(p, mint), slot_usdc: escrow, profile: profilePda(p),
+      bet_permission: permissionPdaFromAccount(b), player_tokens: ata(p, mint), slot_tokens: escrow, profile: profilePda(p),
     })], [keeper], `pay_out ${i}`);
   }
   await send(kConn, [ix("close_round", Buffer.alloc(0), {
-    keeper: keeper.publicKey, config: configPda, slot, pool, slot_usdc: escrow, treasury_usdc: ata(treasury.publicKey, mint),
+    keeper: keeper.publicKey, config: configPda, slot, pool, slot_tokens: escrow, treasury_tokens: ata(treasury.publicKey, mint),
   })], [keeper], "close_round");
   record("after.balances.ownView", { A: await tokenAmount(await er(A), ata(A.publicKey, mint)), B: await tokenAmount(bConn, ata(B.publicKey, mint)) });
   record("after.slotStatus", statusName((await readSlot(kConn, SLOT_ID)).status));

@@ -177,3 +177,16 @@ test("saved snapshots are gzipped, named by their hash, and read back intact", a
   assert.equal(loadSnapshot(saved.file).ok, false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("snapshots are stamped with the keeper's chain-corrected clock, not the machine's", async () => {
+  const { readRace, setSnapshotClock } = await import("./fetch.js");
+  const cats = read("categories-2026-12-05.json");
+  const c = new CgClient(KEY, { fetchImpl: fakeFetch([{ status: 200, body: cats }], []), sleep: async () => {} });
+  setSnapshotClock(() => Date.parse("2026-12-07T00:20:00.000Z"));
+  try {
+    const r = await readRace(c);
+    assert.equal(r.snap.takenAt, "2026-12-07T00:20:00.000Z");
+  } finally {
+    setSnapshotClock(() => Date.now());
+  }
+});

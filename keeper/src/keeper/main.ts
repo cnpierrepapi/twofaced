@@ -27,7 +27,7 @@ import { DRAIN_LANES, marketOfLane } from "./lanes.js";
 import { Action, LOCK_WINDOW, Memory, SETTLE_WINDOW, classifyError, clockFor, decideMarket, noteDone } from "./decide.js";
 import { CgClient, cgKeyFromEnv } from "../cg/client.js";
 import { BIRTHS_QUERY, PAGE_CONCURRENCY, censusWindow } from "../cg/census.js";
-import { megafilterPages, readBirths, readClub, readCrown, readRace } from "../cg/fetch.js";
+import { megafilterPages, readBirths, readClub, readCrown, readRace, setSnapshotClock } from "../cg/fetch.js";
 import { HistoryStore } from "../cg/history.js";
 import { lineLabel } from "../cg/line.js";
 import { CG_MARKETS } from "../cg/markets.js";
@@ -58,6 +58,7 @@ const tableOf = (s: { lane: number; mint: PublicKey }) => ({ lane: s.lane, table
 // ------------------------------------------------------------------ CoinGecko: reads, history, sealed snapshots
 
 const cg = new CgClient(cgKeyFromEnv());
+setSnapshotClock(() => Date.now() + clockOffsetSeconds() * 1000); // stamp snapshots on the chain's clock
 const SNAP_DIR = path.join(DATA_DIR, "snapshots");
 const history = new HistoryStore(path.join(DATA_DIR, "cg-history.json"));
 const batch = new ProofBatcher(SNAP_DIR);
@@ -394,7 +395,9 @@ async function watchLoop() {
       }
       const okAt = cg.lastOkAt();
       const cgHealth = { lastOkAgo: okAt === null ? (now - startedAt > 600 ? null : 0) : Math.round((Date.now() - okAt) / 1000), callsToday: cg.callsToday() };
-      const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), cg: cgHealth, keeperLamports, activeLanes: LANES });
+      // an OVER/UNDER lane can't open before its market has a line (history backfill on first start): not "no round"
+      const ready = LANES.filter((l) => { const m = CG_MARKETS[marketOfLane(l)]; return m.kind !== "over_under" || history.values(m.key).length > 0; });
+      const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), cg: cgHealth, keeperLamports, activeLanes: ready });
       for (const l of LANES) {
         if (now - (lastTick[l] ?? startedAt) > 30) anomalies.push({ code: "keeper_loop_stalled", market: marketOfLane(l), lane: l, detail: `no keeper tick for ${now - (lastTick[l] ?? startedAt)}s` });
       }
