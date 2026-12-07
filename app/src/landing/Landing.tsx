@@ -5,7 +5,7 @@ import { sideWord } from '../lib/markets'
 import { aliasFor } from '../lib/names'
 import { recordOf } from '../lib/record'
 import { Guide } from '../Help'
-import { heroTag, netTag } from '../lib/beta'
+import { X_URL, heroTagParts, netTag } from '../lib/beta'
 import { createCity, SEATS, type City } from './city'
 import { KIND_NAME, kindFor } from './characters'
 
@@ -24,6 +24,7 @@ const EXTRAS = Array.from({ length: MIN_CROWD }, (_, i) => `extra-${i}-${'x'.rep
 
 export function Landing() {
   const { state, connected } = useLive()
+  const [tagMain, tagBeta] = heroTagParts(state?.network)
   const canvas = useRef<HTMLCanvasElement>(null)
   const city = useRef<City | null>(null)
   const [tip, setTip] = useState<{ x: number; y: number; wallet: string } | null>(null)
@@ -108,12 +109,13 @@ export function Landing() {
           <button className="lp-link" onClick={() => setGuide(true)}>How to play</button>
           <a className="lp-link" href="/roadmap">Roadmap</a>
           <a className="lp-link" href="/litepaper">Litepaper</a>
+          <a className="lp-link" href={X_URL} target="_blank" rel="noopener noreferrer">X</a>
           <a className="lp-launch" href={appUrl()}>Launch app</a>
         </nav>
       </header>
 
       <section className="lp-hero">
-        <span className="lp-tag">{heroTag(state?.network)}</span>
+        <span className="lp-tag">{tagMain}{tagBeta && <span className="lp-nowrap"> · {tagBeta}</span>}</span>
         <h1>Say one thing.<br /><em>Bet another.</em></h1>
         <p id="lp-desc" className={`lp-desc ${more ? 'open' : ''}`}>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take a cut of the liars' winnings.</p>
         <div className="lp-cta">
@@ -124,6 +126,7 @@ export function Landing() {
           <button className="lp-more" aria-expanded={more} aria-controls="lp-desc" onClick={() => setMore(!more)}>{more ? 'Less' : 'What is this?'}</button>
           <a className="lp-sublink" href="/litepaper">Litepaper</a>
           <a className="lp-sublink" href="/roadmap">Roadmap</a>
+          <a className="lp-sublink" href={X_URL} target="_blank" rel="noopener noreferrer">X</a>
         </div>
       </section>
       <span className="lp-drag mono" aria-hidden>drag to look around</span>

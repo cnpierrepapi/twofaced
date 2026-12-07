@@ -3,6 +3,12 @@
 
 export const netTag = (network: string | undefined) => (network === 'mainnet' ? 'LIVE BETA' : 'DEVNET')
 
+/** The hero tag in two parts, so the "live beta" part can stay on one line on phones. */
+export const heroTagParts = (network: string | undefined): [string, string | null] =>
+  ['The first bluffing prediction market', network === 'mainnet' ? 'live beta' : null]
+
+export const X_URL = 'https://x.com/twofaced_fun'
+
 export const heroTag = (network: string | undefined) =>
   network === 'mainnet' ? 'The first bluffing prediction market · live beta' : 'The first bluffing prediction market'
 

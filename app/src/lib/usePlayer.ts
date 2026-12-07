@@ -280,7 +280,7 @@ export function usePlayer(network: Network) {
   /** What an add will cost the wallet, before it signs (see playkey.fundPlan). */
   const addCost = (c: Currency, units: bigint) => {
     if (!publicKey || !key) return null
-    return fundPlan({ wallet: publicKey, playKey: key.publicKey, currency: c, mint: mint(c), units, first: !st.money[c].onRollup, playKeyLamports: st.keyLamports })
+    return fundPlan({ wallet: publicKey, playKey: key.publicKey, currency: c, mint: mint(c), units, first: !st.money[c].onRollup, playKeyLamports: st.keyLamports, network })
   }
 
   // Adding: the wallet sends the money (and any fee the play key is short of) to the play key: one popup. Then the play
@@ -294,7 +294,7 @@ export function usePlayer(network: Network) {
     const first = !m.onRollup
     if (!first && (!tee || !m.live)) throw new Error('NOT_LIVE')
     const extra = !first && c === 'SOL' ? await accountDeposit(k.publicKey, c) : 0n
-    const plan = fundPlan({ wallet: w, playKey: k.publicKey, currency: c, mint: mint(c), units: amount, first, playKeyLamports: await lamportsOf(k.publicKey), extraLamports: extra })
+    const plan = fundPlan({ wallet: w, playKey: k.publicKey, currency: c, mint: mint(c), units: amount, first, playKeyLamports: await lamportsOf(k.publicKey), extraLamports: extra, network })
     if (plan.ixs.length) await send(base, plan.ixs, `add ${c}: wallet to your play key`, false, false, 'wallet')
     if (first) {
       const prof = await retry(() => base.getAccountInfo(profilePda(k.publicKey), 'confirmed'))

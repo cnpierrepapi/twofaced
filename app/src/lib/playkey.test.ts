@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { Keypair, PublicKey, SystemProgram } from '@solana/web3.js'
 import { NATIVE_MINT, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token'
 import {
-  FIRST_SETUP_LAMPORTS, RESERVE_LAMPORTS, TX_FEE_LAMPORTS, derivePlayKey, fundPlan, homePlan, loadPlayKey, playKeyMessage,
+  FIRST_SETUP_LAMPORTS, firstSetupFor, RESERVE_LAMPORTS, TX_FEE_LAMPORTS, derivePlayKey, fundPlan, homePlan, loadPlayKey, playKeyMessage,
   savePlayKey, sweepPlan, takeOutTopUp,
 } from './playkey.ts'
 import { SHUTTLE_FEE_LAMPORTS } from './tx.ts'
@@ -42,6 +42,15 @@ test('first add of SOL: the wallet sends the stake + one-time set-up + the reser
   assert.equal(again.lamports, 10_000_000n + SHUTTLE_FEE_LAMPORTS + TX_FEE_LAMPORTS - 2_000_000n, 'later add: stake + shuttle fee + tx fee, less the spare')
   const covered = fundPlan({ wallet, playKey: p, currency: 'SOL', mint: NATIVE_MINT, units: 1n, first: false, playKeyLamports: 50_000_000n })
   assert.equal(covered.lamports, 1n, 'never less than the stake itself: the stake always comes from the wallet')
+})
+
+test('first-add set-up follows the network: mainnet rent is about twice devnet\'s (650,240 vs 329,600 for an empty account, 7 Dec)', () => {
+  assert.equal(firstSetupFor('devnet'), FIRST_SETUP_LAMPORTS)
+  // devnet measured 8,297,130; if all of it were rent, mainnet would be 8,297,130 * 650,240 / 329,600 = 16,368,632
+  assert.ok(firstSetupFor('mainnet') >= (8_297_130n * 650_240n) / 329_600n + 1n, 'mainnet covers the all-rent upper bound')
+  const p = Keypair.generate().publicKey
+  const plan = fundPlan({ wallet, playKey: p, currency: 'SOL', mint: NATIVE_MINT, units: 1_000_000n, first: true, playKeyLamports: 0n, network: 'mainnet' })
+  assert.equal(plan.lamports, 1_000_000n + firstSetupFor('mainnet') + RESERVE_LAMPORTS)
 })
 
 test('adding USDC: the tokens go to the play key\'s USDC account (made if missing), SOL only for fees', () => {

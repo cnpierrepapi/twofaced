@@ -101,3 +101,5 @@ a.lp-link { text-decoration: none; display: inline-flex; align-items: center; }
   .lp-live .lp-tick { display: none; }
 }
 @media (max-height: 620px) and (min-width: 761px) { .lp-hero h1 { font-size: 44px; } .lp-hero p { display: none; } }
+
+.lp-nowrap { white-space: nowrap; }
