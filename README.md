@@ -1,3 +1,13 @@
+<p align="center">
+  <img src="docs/banner.png" alt="TWO FACED. Say one thing. Bet another." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://app.twofaced.fun"><img src="https://img.shields.io/badge/live_beta-Solana_mainnet-c6ff3d?style=flat-square&labelColor=08080b" alt="Live beta on Solana mainnet"></a>
+  <a href="https://twofaced.fun/litepaper"><img src="https://img.shields.io/badge/read-the_litepaper-ff3d8b?style=flat-square&labelColor=08080b" alt="Litepaper"></a>
+  <a href="https://x.com/twofaced_fun"><img src="https://img.shields.io/badge/X-@twofaced__fun-f2f0ea?style=flat-square&labelColor=08080b&logo=x&logoColor=f2f0ea" alt="@twofaced_fun on X"></a>
+</p>
+
 # TWO FACED
 
 Say one thing. Bet another.
@@ -7,6 +17,12 @@ TWO FACED is a prediction market where lying is allowed. Every bet has two halve
 So you get to do two things. Call the market. And read the people around you.
 
 Live beta on Solana mainnet: [twofaced.fun](https://twofaced.fun) (the town) and [app.twofaced.fun](https://app.twofaced.fun) (the tables). Also: [litepaper](https://twofaced.fun/litepaper), [roadmap](https://twofaced.fun/roadmap), [@twofaced_fun](https://x.com/twofaced_fun).
+
+![The tables on app.twofaced.fun: Crown, Births next 15 min and the Category race, each with its countdown, the calls so far and the last result](docs/tables.png)
+
+The town is the front door. Everyone walking around it is a real player at the tables right now, and you can tap one to see how honest they've been.
+
+![The town on twofaced.fun: a little 3D city with a signpost for each market and the players walking between them](docs/town.png)
 
 ## A round
 
@@ -49,6 +65,10 @@ There's a mirror stat too. Poker face is how often the people reading you got it
 Money gets split three ways: what the rounds paid you, what your call-outs won or lost, and what other people's call-outs on you won or lost. A good bettor and a good reader aren't always the same person, and the numbers show which one you are.
 
 Pages: [/board](https://app.twofaced.fun/board), `/p/<wallet>` for a player, `/r/<slot>/<round>` for a round. Every revealed round, bet and call-out is free to download as CSV or JSON from `/api/export/`.
+
+![The leaderboard: readers ranked by read edge, each with their record, a range bar and an Elo rating](docs/board.png)
+
+The headline only names a reader once even the low end of their range beats the bar. Until then it says nobody has proven it. Yet.
 
 ## How the hiding works
 
