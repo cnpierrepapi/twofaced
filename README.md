@@ -73,6 +73,62 @@ npx tsx src/cg/verify.ts https://app.twofaced.fun/proof/<market>/<sha256>.json.g
 
 It checks the file against its fingerprint and recounts the number with the same rules the keeper uses. The keeper only reports numbers. The program applies the rule and decides who won.
 
+## Under the hood
+
+```mermaid
+flowchart LR
+  subgraph you["You"]
+    W["Wallet<br/>(Phantom, Solflare...)"]
+    PK["Play key<br/>made from one signed message"]
+  end
+
+  subgraph railway["Railway"]
+    WEB["Web server<br/>app + live feed + stats + proof files"]
+    K["Keeper<br/>runs every round"]
+    C["Crowd<br/>ten players we run"]
+  end
+
+  CG[("CoinGecko API<br/>+ GeckoTerminal")]
+
+  subgraph sol["Solana mainnet"]
+    P["TWO FACED program"]
+    SH["MagicBlock shuttle<br/>money in and out"]
+    M["Proof memos<br/>every 10 min"]
+  end
+
+  subgraph per["MagicBlock Private Ephemeral Rollup (Intel TDX)"]
+    T["20 tables<br/>calls public"]
+    B["Sealed bets<br/>only you can read yours"]
+    G["Game money + player records"]
+  end
+
+  W -- "signs once" --> PK
+  W -- "plain transfers" --> PK
+  PK -- "adds / take-outs" --> SH
+  SH <--> G
+  PK -- "bets, call-outs<br/>no popups" --> T
+  T --- B
+  C -- "bets, call-outs" --> T
+  CG -- "counts, trending, market caps" --> K
+  K -- "open, lock, settle, pay<br/>+ snapshot fingerprints" --> T
+  K -- "batch fingerprints" --> M
+  P -. "same program,<br/>delegated to the rollup" .- T
+  T -- "live tables, reveals" --> WEB
+  K -- "live CoinGecko view,<br/>snapshot files" --> WEB
+  WEB -- "the site" --> you
+```
+
+One round, start to end:
+
+1. The keeper opens a table on the rollup. For over/under markets it sets the line from that market's last six CoinGecko results.
+2. You bet from your play key. The call goes on the public table. The real side and amount go into a bet account that only you and the program can read.
+3. Call-outs land on the table the second you make them.
+4. Betting closes. The keeper asks CoinGecko at a fixed time, saves the exact answer, and puts the file's sha256 on the round. Every 10 minutes the new fingerprints go into one Solana memo.
+5. The program settles: winners split the losing side, call-outs move profit, 3% of the winnings goes to the treasury. Then it makes that round's bets public. That's the reveal.
+6. The keeper pays everyone out on the rollup. Your winnings sit in your game money until you take them out through the shuttle.
+
+The rollup is why this works at all. Solana accounts are public, so a sealed bet can't live there. The rollup runs the same program inside TDX hardware with per-account read rules, and it's fast enough that a table can run a round every five minutes. If you open a rollup transaction in an explorer you'll see "success" and nothing else. No logs, no accounts. That's the privacy doing its job.
+
 ## What's in here
 
 ```
@@ -81,7 +137,7 @@ program/   Anchor program: rounds, sealed bets, call-outs, settlement, payouts, 
 keeper/    Node service on Railway: opens, locks, settles and pays out every round, reads
            CoinGecko and seals the snapshots, posts the proof memos, sends Telegram alerts
            when something is actually wrong
-           src/crowd/ is the crowd: five players we fund and run as their own service, so a
+           src/crowd/ is the crowd: ten players we fund and run as their own service, so a
            table always has someone on it to read
 app/       Vite + React. src/ is the tables, src/landing/ is the three.js town,
            server/ is the Node server (live feed, history in SQLite, stats API, proof files,
