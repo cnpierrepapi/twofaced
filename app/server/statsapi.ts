@@ -5,10 +5,13 @@
 //   GET /api/stats/round/<slot>/<round>               one round's full reveal
 //   GET /api/stats/markets?window=...                 honesty, bluff gap, calls vs money, honesty by hour
 //   GET /api/export/{rounds,bets,challenges}.{csv,json}?since=<unix seconds>
+//   GET /api/stats/history/<market>?currency=SOL|USDC  one market's rounds, newest first (up to 300)
 // Results are cached for 30 s, and cleared whenever a new round comes in.
 import { historyRow } from '../src/lib/profile.ts'
 import { FLOORS, forCurrency, inWindow, leaderboards, marketStats, playerStats, ratings, type Dataset, type Rating } from '../src/lib/stats.ts'
 import type { Currency } from '../src/lib/currency.ts'
+import { MARKETS } from '../src/lib/markets.ts'
+import { lockOf } from '../src/lib/roundname.ts'
 import type { HistoryStore } from './history.ts'
 
 export interface Reply { status: number; type: string; body: string }
@@ -101,6 +104,24 @@ export class StatsApi {
         return row ? [{ ...row, face: b.call === b.realSide ? 'honest' : 'bluff', won: row.outcome === 'won' }] : []
       })
       return ok({ wallet, handle: this.handles()[wallet] ?? null, window: w.name, currency, floors: FLOORS, baseline, stats, money, rating: this.ratings()[wallet] ?? null, recent })
+    }
+    if (what === 'history') {
+      // one market's rounds, newest first (his ask 8 Dec: a history panel on each market page)
+      const market = Number(parts[3])
+      if (!/^\d+$/.test(parts[3] ?? '') || !MARKETS[market]) return err(400, 'market must be 0 to 4')
+      const data = this.store.dataset()
+      const lying = new Map<string, number>()
+      for (const b of data.bets) if (b.market === market && b.call !== b.realSide) lying.set(b.key, (lying.get(b.key) ?? 0) + 1)
+      const rounds = data.rounds
+        .filter((r) => r.market === market && r.currency === currency)
+        .sort((a, b) => b.settledAt - a.settledAt)
+        .slice(0, 300)
+        .map((r) => ({
+          slotId: r.slotId, round: r.round, market: r.market, settledAt: r.settledAt, lockTs: lockOf(r.market, r.settledAt),
+          result: r.result, voidReason: r.voidReason, players: r.players, lying: lying.get(r.key) ?? 0,
+          visibleUp: r.visibleUp, visibleDown: r.visibleDown, realUp: r.realUp, realDown: r.realDown,
+        }))
+      return ok({ market, currency, rounds })
     }
     if (what === 'round') {
       const slot = Number(parts[3]), round = Number(parts[4])

@@ -1,8 +1,9 @@
 // His bug report 8 Dec (Race 18:8): at the lock his round left the big card for a thin "RUNNING · 5p" line that didn't
 // say it was his, and the last-reveal card showed an empty round (17:8, "REFUNDED · No bets") right under it.
+// Rounds are named by when betting closes, never by table (his feedback the same morning).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lastPlayedReveal, runningLabel, tableRound } from './tablecards.ts'
+import { lastPlayedReveal, runningLabel } from './tablecards.ts'
 
 const rv = (market: number, round: number, settledAt: number, players: number, currency = 'SOL') =>
   ({ market, round, settledAt, currency, players: Array.from({ length: players }, () => ({})) }) as any
@@ -15,16 +16,9 @@ test('the last-reveal card skips rounds nobody played', () => {
   assert.equal(lastPlayedReveal(reveals, 4, 'USDC'), null)
 })
 
-test('a running round says YOUR BET when you are in it, and always names the round', () => {
-  const r = { slotId: 18, round: 8, players: [{ wallet: 'A' }, { wallet: 'ME' }] } as any
-  assert.deepEqual(runningLabel(r, 'ME'), { tag: 'YOUR BET', round: 'table 3 · round 8' })
-  assert.deepEqual(runningLabel(r, 'B'), { tag: 'RUNNING', round: 'table 3 · round 8' })
-  assert.deepEqual(runningLabel(r, null), { tag: 'RUNNING', round: 'table 3 · round 8' })
-})
-
-test('round numbers count per table, so every label names the table too (Race 16:8 and 18:8 are different rounds)', () => {
-  assert.equal(tableRound(16, 8), 'table 1 · round 8')
-  assert.equal(tableRound(18, 8), 'table 3 · round 8')
-  assert.equal(tableRound(9, 45), 'table 2 · round 45')
-  assert.notEqual(tableRound(16, 8), tableRound(18, 8))
+test('a running round says YOUR BET when you are in it, and always names the round by its close time', () => {
+  const r = { slotId: 18, round: 8, lockTs: Date.parse('2026-12-08T08:00:00Z') / 1000, players: [{ wallet: 'A' }, { wallet: 'ME' }] } as any
+  assert.deepEqual(runningLabel(r, 'ME', 'UTC'), { tag: 'YOUR BET', round: '08:00 round' })
+  assert.deepEqual(runningLabel(r, 'B', 'UTC'), { tag: 'RUNNING', round: '08:00 round' })
+  assert.deepEqual(runningLabel(r, null, 'UTC'), { tag: 'RUNNING', round: '08:00 round' })
 })

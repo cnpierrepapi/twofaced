@@ -16,7 +16,7 @@ export function metaFor(pathname: string, store: HistoryStore, handles: Record<s
     if (!v) return null
     const bluffs = v.players.filter((p) => p.call !== p.realSide).length
     const calls = v.players.reduce((a, p) => a + p.challenges.length, 0)
-    return { title: `${roundHeadline(v)} | TWO FACED`, description: `${v.players.length} players, ${bluffs} bluffing, ${calls} call-outs. See who lied and who caught them.` }
+    return { title: `${roundHeadline(v, 'UTC').replace(/(\d\d:\d\d) round/, '$1 UTC round')} | TWO FACED`, description: `${v.players.length} players, ${bluffs} bluffing, ${calls} call-outs. See who lied and who caught them.` }
   }
   if (r.page === 'player') {
     const name = handles[r.wallet] ? `@${handles[r.wallet]}` : aliasFor(r.wallet)

@@ -5,6 +5,7 @@ import '@solana/wallet-adapter-react-ui/styles.css'
 import { netTag } from './lib/beta'
 import { LandedDialog } from './Landed'
 import { RevealPopup } from './RevealPopup'
+import { MarketHistory } from './MarketHistory'
 import { BROWSER_RPC, MARKETS, type LiveState, type Network } from './lib/game'
 import { MARKET_ORDER } from './lib/markets'
 import { useLive } from './lib/useLive'
@@ -104,6 +105,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
       {single && state && (
         <main className="tables one">
           <Market m={single} state={state} now={now} me={me} cur={cur} player={player} />
+          <MarketHistory market={single.id} cur={cur} state={state} />
         </main>
       )}
       {route.page === 'board' && <BoardPage network={network} />}

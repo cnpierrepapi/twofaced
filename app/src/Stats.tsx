@@ -16,6 +16,7 @@ import type { Baseline, Boards, Edge, MarketStats, PlayerStats, Rate, Rating } f
 import { boardHeadline, calloutLine, edgeText, needText, pct, roundHeadline } from './lib/statstext'
 import { Mask } from './Mask'
 import { Link } from './Link'
+import { lockOf, roundName } from './lib/roundname'
 
 type Win = '24h' | '7d' | 'all'
 const WINDOWS: { id: Win; label: string }[] = [{ id: '24h', label: '24h' }, { id: '7d', label: '7 days' }, { id: 'all', label: 'All time' }]
@@ -327,7 +328,7 @@ function InPlay({ wallet, state, now, player, isMe }: { wallet: string; state: L
           return (
             <li key={x.slotId}>
               <span className={`tag ${x.status === 'betting' ? 'live' : ''}`}>{x.status === 'betting' ? 'BETTING' : x.status === 'running' ? 'RUNNING' : 'PAYING'}</span>
-              <span className="mono ip-mkt">{MARKET_NAMES[x.market]} #{x.round} <span className="dim">{x.currency}</span></span>
+              <span className="mono ip-mkt">{MARKET_NAMES[x.market]} {roundName(x.lockTs)} <span className="dim">{x.currency}</span></span>
               <span className="ip-said">said <b>{side(x.call, x.market)}</b>{bet && <> · really <b className={bet.realSide === 1 ? 'up' : 'down'}>{side(bet.realSide, x.market)} {amount(bet.amount, x.currency)}</b> <span className="dim small">(only you see this)</span></>}</span>
               <span className="mono t">{x.endsAt ? clock(x.endsAt - now) : ''}</span>
               <span className="ip-more dim small">
@@ -400,7 +401,7 @@ function HistoryItem({ r, handles, names }: { r: PlayerData['recent'][number]; h
     <li className={`hi ${r.outcome} ${open ? 'open' : ''}`}>
       <button className="rr" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={`oc ${r.outcome}`}>{OUTCOME_WORD[r.outcome]}</span>
-        <span className="mono dim rr-mkt">{MARKET_NAMES[r.market]} #{r.round}</span>
+        <span className="mono dim rr-mkt">{MARKET_NAMES[r.market]} {roundName(lockOf(r.market, r.settledAt))}</span>
         <span className="rr-said">said <b>{side(r.call, r.market)}</b>, bet <b>{side(r.realSide, r.market)}</b>{r.face === 'bluff' && <span className="sp-tag b">BLUFF</span>}</span>
         <span className="mono dim rr-money">{amount(r.amount, r.currency)} → {amount(r.payout, r.currency)}</span>
         <span className={`mono rr-profit ${r.profit > 0 ? 'up' : r.profit < 0 ? 'down' : 'dim'}`}>{r.profit === 0 ? 'even' : signed(r.profit, r.currency)}</span>
@@ -454,7 +455,7 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
     <>
       <div className="sp-hero row">
         <div className="grow">
-          <p className="sp-kicker">{m.name} · {cur} table · round {v.round} · settled {when.toISOString().slice(11, 16)} UTC {when.toISOString().slice(0, 10)}</p>
+          <p className="sp-kicker">{m.name} · {cur} · the {roundName(lockOf(v.market, v.settledAt))} · settled {when.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</p>
           <h2>{roundHeadline(v)}</h2>
           <p className="sp-settled">{v.result === 1 || v.result === 2 ? settledText(v.market, v.facts, {}) : voidText(v.facts, v.players.length)} <ProofLinks market={v.market} facts={v.facts} /></p>
           <p className="sp-sub mono">{v.players.length} players · {bluffs} bluffing · pot {amount(v.realUp + v.realDown, cur, { short: true })}</p>

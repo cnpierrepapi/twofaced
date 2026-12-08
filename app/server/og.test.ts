@@ -16,7 +16,8 @@ const HTML = fs.readFileSync(new URL('../app.html', import.meta.url), 'utf8')
 test('a round link gets the round headline', () => {
   const r = reveals[0]
   const m = metaFor(`/r/${r.slotId}/${r.round}`, store, {})!
-  assert.match(m.title, new RegExp(`round ${r.round}`))
+  // rounds are named by when betting closes; link previews have no viewer time zone, so they say UTC
+  assert.match(m.title, /\d\d:\d\d UTC round/)
   assert.match(m.description, /bluff/)
 })
 

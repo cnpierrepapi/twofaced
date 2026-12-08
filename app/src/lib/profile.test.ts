@@ -81,6 +81,8 @@ test('in play: every table the player sits at, soonest first, with their call an
   assert.deepEqual(crown.made, [{ wallet: B, saysLie: false }, { wallet: C, saysLie: true }])
   assert.deepEqual([crown.liarCalls, crown.honestCalls], [1, 0])
   assert.equal(s[2].endsAt, 2000)
+  // each seat carries its round's betting-close time, which names the round ("the 08:30 round")
+  assert.equal(s[2].lockTs, 900)
   assert.equal(s[0].endsAt, null)
   // betting closed but the keeper hasn't locked yet: it's running, not betting
   assert.equal(liveSeats([round({ players: [seat(A)] })], A, 1400)[0].status, 'running')

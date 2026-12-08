@@ -130,3 +130,21 @@ test('currency: money boards count only that currency, skill boards count every 
   assert.ok(pl.money && typeof pl.money.total === 'number')
   assert.ok(pl.recent.every((r: any) => r.currency === 'SOL' || r.currency === 'USDC'))
 })
+
+test('market history: every round of one market and currency, newest first, with its close time and how many lied', () => {
+  const r0 = reveals[0]
+  const res = api.handle(new URL(`http://x/api/stats/history/${r0.market}?currency=${r0.currency ?? 'USDC'}`))!
+  assert.equal(res.status, 200)
+  const body = JSON.parse(res.body)
+  assert.equal(body.market, r0.market)
+  assert.ok(body.rounds.length > 0)
+  for (const row of body.rounds) {
+    assert.equal(row.market, r0.market)
+    for (const k of ['slotId', 'round', 'settledAt', 'lockTs', 'result', 'players', 'lying', 'visibleUp', 'realUp']) assert.ok(k in row, k)
+    assert.ok(row.lockTs < row.settledAt)
+  }
+  const times = body.rounds.map((x: any) => x.settledAt)
+  assert.deepEqual(times, [...times].sort((a: number, b: number) => b - a))
+  assert.equal(api.handle(new URL('http://x/api/stats/history/9'))!.status, 400)
+  assert.equal(api.handle(new URL('http://x/api/stats/history/nope'))!.status, 400)
+})

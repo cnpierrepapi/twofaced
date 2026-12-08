@@ -44,6 +44,8 @@ export function historyRow(v: RevealView, wallet: string): HistoryRow | null {
 
 export interface LiveSeat {
   slotId: number; round: number; market: number; currency: Currency
+  /** when betting closes: names the round ("the 08:30 round") */
+  lockTs: number
   /** betting = still taking bets; running = betting closed, being counted; paying = settled, paying out */
   status: 'betting' | 'running' | 'paying'
   /** when betting closes (betting) or the count ends (running); null once paying */
@@ -66,7 +68,7 @@ export function liveSeats(rounds: RoundView[], wallet: string, now: number): Liv
     let liarCalls = 0, honestCalls = 0
     for (const q of r.players) for (const c of q.challenges) if (c.target === i) c.saysLie ? liarCalls++ : honestCalls++
     out.push({
-      slotId: r.slotId, round: r.round, market: r.market, currency: r.currency, status,
+      slotId: r.slotId, round: r.round, market: r.market, currency: r.currency, status, lockTs: r.lockTs,
       endsAt: status === 'paying' ? null : status === 'betting' ? r.lockTs : r.closeTs,
       call: p.call, made: p.challenges.map((c) => ({ wallet: r.players[c.target]?.wallet ?? '?', saysLie: c.saysLie })), liarCalls, honestCalls,
     })

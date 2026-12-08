@@ -10,7 +10,8 @@ import { Link } from './Link'
 import { Mask } from './Mask'
 import { BetPanel } from './BetPanel'
 import type { Player } from './lib/usePlayer'
-import { lastPlayedReveal, runningLabel, tableRound } from './lib/tablecards'
+import { lastPlayedReveal, runningLabel } from './lib/tablecards'
+import { lockOf, roundName } from './lib/roundname'
 
 const pctUp = (up: number, down: number) => (up + down > 0 ? (up / (up + down)) * 100 : 50)
 const cadence = (m: MarketInfo) => (m.betting >= 3600 ? 'every hour' : `every ${m.betting / 60} min`)
@@ -126,7 +127,7 @@ function Betting({ r, m, state, me, now, player }: { r: RoundView; m: MarketInfo
       <header>
         <span className="tag live">BETTING</span>
         <span className={`count mono ${left < 30 ? 'hot' : ''}`}>{clock(left)}</span>
-        <span className="meta">{tableRound(r.slotId, r.round)} · until betting closes</span>
+        <span className="meta">{roundName(r.lockTs)} · until betting closes</span>
       </header>
       {m.kind === 'over_under' && r.facts.line > 0 && <p className="theline"><span>{m.sides[0]} / {m.sides[1]}</span><b className="mono">{lineLabel(r.facts.line)}</b></p>}
       <div className="calls">
@@ -175,7 +176,7 @@ function Reveal({ v, state }: { v: RevealView; state: LiveState }) {
   const head = (
     <>
       <span className={`result ${v.result === RESULT.UP ? 'up' : v.result === RESULT.DOWN ? 'down' : 'dim'}`}>{isVoid ? 'REFUNDED' : `${sideWord(v.market, v.result)} WON`}</span>
-      <span className="dim"> · {tableRound(v.slotId, v.round)}</span>
+      <span className="dim nowrap"> · {roundName(lockOf(v.market, v.settledAt))}</span>
     </>
   )
   if (isVoid) return <div className="card reveal void"><div className="revline">{head}<span className="dim">{voidText(v.facts, v.players.length)}</span></div></div>
