@@ -1,6 +1,5 @@
-// Reveal popups (his ask 8 Dec): one after each round with players closes; at the top of the hour, when every market
-// settles within about five minutes (Crown and Race :00, $100 club :01, both Births :05), one digest of all five
-// instead. Copy written with /human-voice: plain, no em dashes. Tests in revealpop.test.ts.
+// Reveal popups (his ask 8 Dec): one after each round with players closes; at the top of the hour, when all five
+// markets close together, one digest of all five instead. Copy written with /human-voice: plain, no em dashes. Tests in revealpop.test.ts.
 import { MARKETS, settledText, sideWord, voidText } from './markets.ts'
 import { RESULT } from './consts.ts'
 import { tableLabels } from './names.ts'
@@ -8,8 +7,9 @@ import { amount, type Currency } from './currency.ts'
 import { hrefFor } from './route.ts'
 import type { RevealView } from './game.ts'
 
-/** Seconds after the hour during which single popups wait and the digest gathers (6.5 min). */
-export const DIGEST_WINDOW = 390
+/** Seconds after the hour during which single popups wait and the digest gathers. His model 8 Dec: every market
+ * closes on the hour together, results within seconds. */
+export const DIGEST_WINDOW = 60
 
 export interface RevealCard { title: string; lines: string[]; you: string | null; won: boolean; href: string; slot: number; round: number }
 

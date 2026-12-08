@@ -48,7 +48,7 @@ export function Guide({ onClose, arenaHref, network }: { onClose: () => void; ar
               <li><b>Pick what you tell the table.</b> Same side if you're playing it straight. The other side if you're bluffing. Everyone sees this one.</li>
               <li><b>Pick how much.</b> {stakeLine(network)}</li>
               <li><b>Read the table.</b> Once your bet is in you get 3 call-outs. Hit LIAR or HONEST on anyone's call.</li>
-              <li><b>The reveal.</b> Betting closes, the count runs, CoinGecko's numbers come in. Then every real bet comes out. Winners split the pot.</li>
+              <li><b>The reveal.</b> When the round closes, CoinGecko's number comes in and every real bet comes out at once. Winners split the pot.</li>
             </ol>
             <p className="stakes">Read someone right and you take a cut of their winnings. Read them wrong and they take a cut of yours. Only winnings move, never stakes.</p>
             <div className="faq">
@@ -78,7 +78,7 @@ export function Guide({ onClose, arenaHref, network }: { onClose: () => void; ar
               <details>
                 <summary>How long is a round, and what's the fee?</summary>
                 <p>Each market runs on its own clock. Crown every 5 minutes, Births 15 min every 15, the race every 30, Births next hour and the $100 club every hour.</p>
-                <p>Betting stays open that long. Then betting closes and the thing you bet on gets counted.</p>
+                <p>Betting stays open the whole round. When it closes, the result shows up.</p>
                 <p>The house takes 3% of what the winners win. Never your stake. Win 1 SOL off the losing side and you keep 0.97 of it.</p>
               </details>
             </div>

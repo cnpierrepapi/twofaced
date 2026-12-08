@@ -12,19 +12,19 @@ Live beta on Solana mainnet: [twofaced.fun](https://twofaced.fun) (the town) and
 
 There are five markets, and CoinGecko settles every one of them. None of them is a price, so a price feed can't settle them and you can't just copy a chart.
 
-- Births next hour: how many new Solana pools show up in the hour after betting closes, over or under the line
+- Births next hour: how many new Solana pools CoinGecko lists during the hour, over or under the line
 - Births next 15 min: the same count over 15 minutes
-- The $100 club: of the pools born in the last hour of betting, how many trade $100 or more in the hour after
-- Crown: GeckoTerminal's #1 trending Solana pool when betting closes. Still in the top 3 five minutes later?
-- Category race: Solana memes against AI agents. Whose market cap grows more, in percent, in the 30 minutes after betting closes
+- The $100 club: of the pools born in the hour before the round opened, how many trade $100 or more during it
+- Crown: GeckoTerminal's #1 trending Solana pool when the round opens. Still in the top 3 when it closes, five minutes later?
+- Category race: Solana memes against AI agents. Whose market cap grows more, in percent, during the 30-minute round
 
-Each market runs on its own clock, from a round every 5 minutes (Crown) to one an hour. The line on an over/under round is the median of that market's last six results plus a half, so a round can't tie.
+Each market runs on its own clock, from a round every 5 minutes (Crown) to one an hour. Betting is open the whole round, and the result comes the moment it closes. The next round opens right then. The line on an over/under round is the median of that market's last six results plus a half, so a round can't tie.
 
 When you join you pick three times. The side you're really backing, sealed. The side you say out loud. And how much. Call and real side can match or not. That's the whole trick.
 
 The bar on each table is built from the calls, weighted by the real money behind each one. It moves two bets at a time so no single bet gives itself away. So it's real money, some of it pointing the wrong way on purpose. Think of a poker table where everyone is talking and some of them are lying about their hand.
 
-When betting closes the thing gets counted, and then every real bet comes out at once. Winners split the losing side. The house takes 3% of what the winners win, never a stake, so a winner always walks away with at least their stake. If nobody had money on the winning side, the race ends dead even, or the numbers come in late, the round is void and everyone gets their bet back.
+When the round closes the result comes in, and every real bet comes out at once. Winners split the losing side. The house takes 3% of what the winners win, never a stake, so a winner always walks away with at least their stake. If nobody had money on the winning side, the race ends dead even, or the numbers come in late, the round is void and everyone gets their bet back.
 
 ## Calling people out
 
@@ -36,7 +36,7 @@ A few details that matter:
 
 - if several people read the same player right, they split that player's profit by the size of their own bets
 - right now nobody takes more than they won themselves that round. That limit is coming off: everyone with a claim will split the whole profit by bet size, even if their own bet lost (it's on the [roadmap](https://twofaced.fun/roadmap))
-- call-outs are public the second you make them, and they close when betting closes
+- call-outs are public the second you make them, and they close when the round closes
 
 ## Reading is a skill, so we measure it
 
@@ -118,10 +118,10 @@ flowchart TB
 
 One round, start to end:
 
-1. The keeper opens a table on the rollup. For over/under markets it sets the line from that market's last six CoinGecko results.
+1. The keeper opens a table on the rollup. For over/under markets it sets the line from that market's last six CoinGecko results. For Crown it names the champion (the #1 pool right then); for the race it reads both market caps.
 2. You bet from your play key. The call goes on the public table. The real side and amount go into a bet account that only you and the program can read.
 3. Call-outs land on the table the second you make them.
-4. Betting closes. The keeper asks CoinGecko at a fixed time, saves the exact answer, and puts the file's sha256 on the round. Every 10 minutes the new fingerprints go into one Solana memo.
+4. The round closes. The keeper asks CoinGecko, saves the exact answer, and puts the file's sha256 on the round. Every 10 minutes the new fingerprints go into one Solana memo.
 5. The program settles: winners split the losing side, call-outs move profit, 3% of the winnings goes to the treasury. Then it makes that round's bets public. That's the reveal.
 6. The keeper pays everyone out on the rollup. Your winnings sit in your game money until you take them out through the shuttle.
 

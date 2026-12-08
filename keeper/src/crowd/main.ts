@@ -18,7 +18,7 @@ import { readSnapshot, type FullSlot, type Snapshot } from "../keeper/onchain.js
 import { clockFor } from "../keeper/decide.js";
 import { currencyOf, marketOfSlot } from "../keeper/lanes.js";
 import { READS, calloutTimes, pickTarget } from "../keeper/reads.js";
-import { CROWD, liarChance, pickStake, rebalancePlan, stopped, tablesToJoin, type Holding } from "./rules.js";
+import { CROWD, crowdRealSide, liarChance, pickStake, rebalancePlan, roundJoiners, stopped, type Holding } from "./rules.js";
 
 const FUNDING = BigInt(process.env.CROWD_FUNDING || 100_000_000);
 const SOL = new PublicKey(NATIVE_MINT);
@@ -102,14 +102,21 @@ async function main() {
     if (lastBet - now < 5) return;
     const round = s.roundNumber;
     const key = `${s.slotId}:${round}`;
-    for (const m of members) {
-      if (!m.ready || m.stopped) continue;
-      if (!tablesToJoin([s.slotId], m.riding.size, Math.random).length) continue;
-      const stake = pickStake(Math.random());
-      m.riding.set(key, stake); // counted from the moment it's planned, so the 3-bet limit holds
-      const betAt = rand(now + 2, lastBet);
+    // fix 2 (his yes 8 Dec): every member with room flips the coin, topped up to at least 2 per round
+    const withRoom = members.filter((m) => m.ready && !m.stopped && m.riding.size < CROWD.maxRiding);
+    // fix 1 (his yes 8 Dec): real sides decided here in bet order, so the crowd's money is never all on one side
+    const crowd = { up: 0n, down: 0n };
+    const plans = roundJoiners(withRoom, Math.random)
+      .map((m) => ({ m, betAt: rand(now + 2, lastBet), stake: pickStake(Math.random()) }))
+      .sort((a, b) => a.betAt - b.betAt)
+      .map((p) => {
+        const real = crowdRealSide(crowd, Math.random) === 1 ? SIDE_UP : SIDE_DOWN;
+        if (real === SIDE_UP) crowd.up += p.stake; else crowd.down += p.stake;
+        return { ...p, real };
+      });
+    for (const { m, betAt, stake, real } of plans) {
+      m.riding.set(key, stake); // counted from the moment it's planned, so the riding limit holds
       setTimeout(async () => {
-        const real = Math.random() < 0.5 ? SIDE_UP : SIDE_DOWN;
         const call = Math.random() < CROWD.bluffChance ? (real === SIDE_UP ? SIDE_DOWN : SIDE_UP) : real;
         const ok = await fire("bet", m, s.slotId, round, async () => {
           const cur = slotOf(s.slotId);

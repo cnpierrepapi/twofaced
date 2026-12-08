@@ -14,10 +14,10 @@ export const LITEPAPER: { title: string; kicker: string; lede: string[]; section
     {
       title: 'A round',
       body: [
-        'Pick a market. Say Births next hour: will more than 2,346 new Solana pools show up in the hour after betting closes?',
+        'Pick a market. Say Births next hour: will more than 2,346 new Solana pools show up during the hour?',
         "You make three choices. Your real side, OVER or UNDER, sealed. Your call, the side you tell everyone: the same side if you're playing it straight, the other one if you're bluffing. And how much.",
         "Then you read the table. Everyone's call is public, next to their name and their record. You get three call-outs a round. Point at someone's call and say LIAR or HONEST.",
-        'Betting closes. CoinGecko gives the number. Every real bet comes out at once, the winners split the losing side, and the call-outs settle.',
+        'The round closes. CoinGecko gives the number. Every real bet comes out at once, the winners split the losing side, and the call-outs settle.',
       ],
     },
     {
@@ -43,11 +43,11 @@ export const LITEPAPER: { title: string; kicker: string; lede: string[]; section
         "Each one is a number only CoinGecko publishes in one place. A price feed can't settle any of them.",
       ],
       list: [
-        'Births next hour: new Solana pools in the hour after betting closes, over or under the line.',
-        'The $100 club: of the pools born in the last hour of betting, how many trade $100 or more in the hour after.',
-        "Crown: GeckoTerminal's #1 trending Solana pool when betting closes. Still in the top 3 five minutes later?",
+        'Births next hour: new Solana pools CoinGecko lists during the hour, over or under the line.',
+        'The $100 club: of the pools born in the hour before the round opened, how many trade $100 or more during it.',
+        "Crown: GeckoTerminal's #1 trending Solana pool when the round opens. Still in the top 3 when it closes, five minutes later?",
         'Births next 15 min: the same count over 15 minutes.',
-        'Category race: Solana memes against AI agents. Whose market cap grows more, in percent, in the 30 minutes after betting closes.',
+        'Category race: Solana memes against AI agents. Whose market cap grows more, in percent, during the 30-minute round.',
       ],
     },
     {

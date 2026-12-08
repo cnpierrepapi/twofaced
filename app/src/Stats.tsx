@@ -6,7 +6,7 @@ import { MARKETS, type LiveState, type RevealView } from './lib/game'
 import { MARKET_NAMES } from './lib/consts'
 import { aliasFor } from './lib/names'
 import { clock, short } from './lib/format'
-import { leanOf, settledText, sideWord, voidText } from './lib/markets'
+import { settledText, sideWord, voidText } from './lib/markets'
 import { liveSeats, type HistoryRow } from './lib/profile'
 import type { Player } from './lib/usePlayer'
 import { ProofLinks } from './Market'
@@ -322,17 +322,14 @@ function InPlay({ wallet, state, now, player, isMe }: { wallet: string; state: L
       <h3 className="sp-h3">In play now · {seats.length}</h3>
       <ul>
         {seats.map((x) => {
-          const r = state.rounds.find((q) => q.slotId === x.slotId)!
-          const lean = x.status === 'running' ? leanOf(r, state.markets) : null
           const bet = mine[x.slotId]
           return (
             <li key={x.slotId}>
-              <span className={`tag ${x.status === 'betting' ? 'live' : ''}`}>{x.status === 'betting' ? 'BETTING' : x.status === 'running' ? 'RUNNING' : 'PAYING'}</span>
+              <span className={`tag ${x.status === 'betting' ? 'live' : ''}`}>{x.status === 'betting' ? 'BETTING' : x.status === 'running' ? 'CLOSED' : 'PAYING'}</span>
               <span className="mono ip-mkt">{MARKET_NAMES[x.market]} {roundName(x.lockTs)} <span className="dim">{x.currency}</span></span>
               <span className="ip-said">said <b>{side(x.call, x.market)}</b>{bet && <> · really <b className={bet.realSide === 1 ? 'up' : 'down'}>{side(bet.realSide, x.market)} {amount(bet.amount, x.currency)}</b> <span className="dim small">(only you see this)</span></>}</span>
               <span className="mono t">{x.endsAt ? clock(x.endsAt - now) : ''}</span>
               <span className="ip-more dim small">
-                {lean && <>{lean.text} </>}
                 {x.made.length > 0 && <>You called {x.made.map((m, i) => <span key={i}>{i > 0 && ', '}{nameOf(m.wallet, state.handles)} {m.saysLie ? 'a liar' : 'honest'}</span>)}. </>}
                 {(x.liarCalls > 0 || x.honestCalls > 0) && <>On {isMe ? 'you' : 'them'}: {x.liarCalls > 0 && <span className="accuse lie">LIAR ×{x.liarCalls}</span>} {x.honestCalls > 0 && <span className="accuse truth">HONEST ×{x.honestCalls}</span>}</>}
               </span>

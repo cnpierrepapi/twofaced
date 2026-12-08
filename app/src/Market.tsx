@@ -5,7 +5,7 @@ import { DECIMALS, amount, type Currency } from './lib/currency'
 import { rowActions, MAX_CALLS } from './lib/challenge'
 import { recordOf } from './lib/record'
 import { tableLabels } from './lib/names'
-import { leanOf, lineLabel, openNote, proofHref, settledText, sideWord, voidText, type Facts } from './lib/markets'
+import { lineLabel, openNote, proofHref, settledText, sideWord, voidText, type Facts } from './lib/markets'
 import { Link } from './Link'
 import { Mask } from './Mask'
 import { BetPanel } from './BetPanel'
@@ -118,6 +118,7 @@ function Betting({ r, m, state, me, now, player }: { r: RoundView; m: MarketInfo
   const [betting, setBetting] = useState(false)
   const upCalls = r.players.filter((p) => p.call === SIDE_UP).length
   const left = r.lockTs - now
+  const champion = openNote(m.id, state.markets, r.lockTs)
   const iBet = !!me && r.players.some((p) => p.wallet === me)
   const calledOut = r.players.reduce((a, p) => a + p.challenges.length, 0)
   // his call 5 Dec: the lowest possible bet (1 base unit) and no maximum, at every table
@@ -127,8 +128,9 @@ function Betting({ r, m, state, me, now, player }: { r: RoundView; m: MarketInfo
       <header>
         <span className="tag live">BETTING</span>
         <span className={`count mono ${left < 30 ? 'hot' : ''}`}>{clock(left)}</span>
-        <span className="meta">{roundName(r.lockTs)} · until betting closes</span>
+        <span className="meta">{roundName(r.lockTs)} · until the round closes</span>
       </header>
+      {champion && <p className="mnote mono">{champion}</p>}
       {m.kind === 'over_under' && r.facts.line > 0 && <p className="theline"><span>{m.sides[0]} / {m.sides[1]}</span><b className="mono">{lineLabel(r.facts.line)}</b></p>}
       <div className="calls">
         <div className="calls-up"><b className="mono">{upCalls}</b> say ▲ {m.sides[0]}</div>
@@ -148,21 +150,15 @@ function Betting({ r, m, state, me, now, player }: { r: RoundView; m: MarketInfo
   )
 }
 
-/** A round after betting closed, one line: who's ahead (from the keeper's live numbers) and how long is left. */
-function Running({ r, state, now, me }: { r: RoundView; state: LiveState; now: number; me: string | null }) {
+/** His model 8 Dec: a round that just closed, for the few seconds until its result lands. One quiet line, no "right now". */
+function Closing({ r, me }: { r: RoundView; me: string | null }) {
   const label = runningLabel(r, me)
-  const paying = r.status === 'settled'
-  const lean = paying ? null : leanOf(r, state.markets)
-  const side = paying ? (r.result === RESULT.UP ? 1 : r.result === RESULT.DOWN ? 2 : 0) : lean?.side ?? 0
-  const text = paying
-    ? (r.result === RESULT.VOID ? 'Refunding' : `${sideWord(r.market, r.result)} won`)
-    : lean?.text ?? (r.status === 'locked' ? 'Counting…' : 'Locking…')
   return (
-    <div className={`runline ${side === 1 ? 'lean-up' : side === 2 ? 'lean-down' : ''} ${label.tag === 'YOUR BET' ? 'mine' : ''}`}>
-      <span className="tag">{label.tag === 'YOUR BET' ? 'YOUR BET' : paying ? 'PAYING' : 'RUNNING'}</span>
-      <b className="lead">{text}</b>
+    <div className={`runline ${label.tag === 'YOUR BET' ? 'mine' : ''}`}>
+      <span className="tag">{label.tag === 'YOUR BET' ? 'YOUR BET' : 'CLOSED'}</span>
+      <b className="lead">Result coming…</b>
       <span className="mono dim">{label.round} · {r.players.length}p</span>
-      <span className="mono t">{paying ? '' : clock(r.closeTs - now)}</span>
+      <span className="mono t" />
     </div>
   )
 }
@@ -240,9 +236,9 @@ export function RevealBand({ state, cur }: { state: LiveState; cur: Currency }) 
 export function Market({ m, state, now, me, cur, player }: { m: MarketInfo; state: LiveState; now: number; me: string | null; cur: Currency; player: Player }) {
   const mine = state.rounds.filter((r) => r.market === m.id && r.currency === cur)
   const open = mine.filter((r) => r.status === 'open' && now < r.lockTs).sort((a, b) => a.lockTs - b.lockTs)
-  const running = mine.filter((r) => r.status === 'locked' || r.status === 'settled' || (r.status === 'open' && now >= r.lockTs)).sort((a, b) => a.closeTs - b.closeTs)
+  // closed, result not in yet (a few seconds); rounds nobody played don't need a line
+  const closing = mine.filter((r) => r.players.length > 0 && (r.status === 'locked' || r.status === 'settled' || (r.status === 'open' && now >= r.lockTs))).sort((a, b) => a.closeTs - b.closeTs)
   const last = lastPlayedReveal(state.reveals, m.id, cur)
-  const note = openNote(m.id, state.markets)
   return (
     <div className={`market m${m.id}`}>
       <div className="market-head">
@@ -250,9 +246,8 @@ export function Market({ m, state, now, me, cur, player }: { m: MarketInfo; stat
         <span className="every mono">{cadence(m)}</span>
       </div>
       <p className="question">{m.question}</p>
-      {note && <p className="mnote mono">{note}</p>}
       {open.length ? open.map((r) => <Betting key={r.slotId} r={r} m={m} state={state} me={me} now={now} player={player} />) : <p className="quiet">Next round opens soon.</p>}
-      {running.length > 0 && <div className="runs">{running.map((r) => <Running key={r.slotId} r={r} state={state} now={now} me={me} />)}</div>}
+      {closing.length > 0 && <div className="runs">{closing.map((r) => <Closing key={r.slotId} r={r} me={me} />)}</div>}
       {last && <Reveal v={last} state={state} />}
     </div>
   )

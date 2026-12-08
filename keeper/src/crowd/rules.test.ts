@@ -1,7 +1,7 @@
 // The crowd's rules (PLAN 15, his yes 7 Dec evening). Pure functions; the service in main.ts only wires them to the chain.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CROWD, liarChance, pickStake, tablesToJoin, stopped, rebalancePlan, type Holding } from "./rules.js";
+import { CROWD, liarChance, pickStake, tablesToJoin, stopped, rebalancePlan, crowdRealSide, roundJoiners, type Holding } from "./rules.js";
 
 test("his calling rule: a player with no history is a coin flip", () => {
   assert.equal(liarChance(null), 0.5);
@@ -25,12 +25,13 @@ test("stakes: 350,000 to 3,500,000 lamports, both ends reachable, never outside"
   }
 });
 
-test("joining: each open table is a 50% coin, and a member never has more than 3 bets riding", () => {
-  const open = [1, 2, 3, 4, 5];
+test("joining: each open table is a 50% coin, and a member never has more than 6 bets riding (his yes 8 Dec: 3 -> 6)", () => {
+  assert.equal(CROWD.maxRiding, 6);
+  const open = [1, 2, 3, 4, 5, 6, 7, 8];
   // rand always under 0.5 = would join everything, but the limit holds
-  assert.deepEqual(tablesToJoin(open, 0, () => 0.1), [1, 2, 3]);
-  assert.deepEqual(tablesToJoin(open, 2, () => 0.1), [1]);
-  assert.deepEqual(tablesToJoin(open, 3, () => 0.1), []);
+  assert.deepEqual(tablesToJoin(open, 0, () => 0.1), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(tablesToJoin(open, 5, () => 0.1), [1]);
+  assert.deepEqual(tablesToJoin(open, 6, () => 0.1), []);
   // rand always 0.5 or over = sits this one out
   assert.deepEqual(tablesToJoin(open, 0, () => 0.7), []);
   // over many rounds a member skips about half the tables it could have joined
@@ -72,4 +73,29 @@ test("rebalance: only game money moves (a donor can't give more than it holds on
   // a's total is 150M but 60M of it is wallet SOL; only its 90M game money can move, and it keeps nothing below funding
   const moves = rebalancePlan(funding, [{ id: "a", wallet: 60_000_000n, game: 90_000_000n, riding: 0n }, h("b", 20_000_000n)]);
   assert.deepEqual(moves, [{ from: "a", to: "b", amount: 50_000_000n }]);
+});
+
+test("fix 1 (his yes 8 Dec): when all the crowd's money in a round is on one side, the next member backs the other", () => {
+  const UP = 1, DOWN = 2;
+  assert.equal(crowdRealSide({ up: 2_000_000n, down: 0n }, () => 0.1), DOWN);
+  assert.equal(crowdRealSide({ up: 0n, down: 900_000n }, () => 0.9), UP);
+  // nothing in yet, or both sides already covered: a coin flip
+  assert.equal(crowdRealSide({ up: 0n, down: 0n }, () => 0.1), UP);
+  assert.equal(crowdRealSide({ up: 0n, down: 0n }, () => 0.9), DOWN);
+  assert.equal(crowdRealSide({ up: 1n, down: 1n }, () => 0.9), DOWN);
+});
+
+test("fix 2 (his yes 8 Dec): at least 2 members in every round, topped up from members with room", () => {
+  const ids = ["a", "b", "c", "d"];
+  // every coin says no: two members are added anyway
+  assert.equal(roundJoiners(ids, () => 0.9).length, 2);
+  // the coins already bring 3: nobody extra
+  let i = 0;
+  const three = () => [0.1, 0.1, 0.1, 0.9][i++ % 4];
+  assert.deepEqual(roundJoiners(ids, three), ["a", "b", "c"]);
+  // only one member has room: that one
+  assert.deepEqual(roundJoiners(["a"], () => 0.9), ["a"]);
+  assert.deepEqual(roundJoiners([], () => 0.1), []);
+  // never the same member twice
+  for (let k = 0; k < 200; k++) { const j = roundJoiners(ids, Math.random); assert.equal(new Set(j).size, j.length); assert.ok(j.length >= 2); }
 });

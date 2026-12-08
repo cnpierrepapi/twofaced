@@ -20,7 +20,11 @@ test('the live answer comes through as the page needs it', () => {
   const m = parseKeeperMarkets(LIVE, names)!
   assert.equal(m.at, 1796632726)
   assert.deepEqual(m.births, { last15m: 274, last1h: 1153, rounds: LIVE.births.rounds })
-  assert.deepEqual(m.crown, { top: [{ address: HK, name: 'WETH / SOL' }, { address: GT, name: 'ZEC / USDC' }] })
+  assert.deepEqual(m.crown, { top: [{ address: HK, name: 'WETH / SOL' }, { address: GT, name: 'ZEC / USDC' }], champions: [] })
+  // each open Crown round's champion comes through (his model 8 Dec), junk dropped, its name remembered
+  const withChamp = parseKeeperMarkets({ ...LIVE, crown: { ...LIVE.crown, champions: [{ lockTs: 900, address: GT, name: 'ZEC / USDC' }, { lockTs: 'x', address: '<script>' }] } }, new PoolNames())!
+  assert.deepEqual(withChamp.crown?.champions, [{ lockTs: 900, address: GT, name: 'ZEC / USDC' }])
+  assert.equal(withChamp.names[GT], 'ZEC / USDC')
   assert.deepEqual(m.race, { a: 1705607760, b: 2516077298 })
   assert.deepEqual(m.names, { [HK]: 'WETH / SOL', [GT]: 'ZEC / USDC' })
 })

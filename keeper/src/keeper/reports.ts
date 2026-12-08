@@ -1,8 +1,12 @@
 // What the keeper reports to the program at open / lock / settle, for each CoinGecko market (PLAN 14c).
+// HIS MODEL (8 Dec): one window per round, measured while betting is open, result at close (cg/markets.ts). Here
+// `lockTs` is the round's close: betting and the measurement both end there; open = lockTs - betting.
 //   open    OVER/UNDER markets: the line = median of the market's last 6 results (history), sealed
-//   lock    Crown: the #1 trending pool is the champion; race: both categories' market caps
-//   settle  births: pools created in [lock, lock + run); $100 club: the class born in [lock - 1h, lock), $100+ h1
-//           volume read now; Crown: the top 3; race: both caps again
+//           Crown: the #1 trending pool NOW is the champion; race: both categories' caps NOW (sealed, and saved to
+//           DATA_DIR/open-reports.json so a keeper restart can still lock the round)
+//   lock    hands in what open read (no new read); a round opened under the old timing reads now, as before
+//   settle  births: pools created in [open - LAG, close - LAG); $100 club: the class born in [open - 1h, open), $100+
+//           h1 volume read now; Crown: the top 3; race: both caps again. Old-timing rounds keep their old windows.
 // One read per market round, shared by its SOL and USDC tables (same number, same snapshot, same hash), cached by
 // (market, step, lock time); a failed read isn't cached. Every snapshot is sealed, saved under DATA_DIR/snapshots and
 // queued for the 10-minute Solana memo (ProofBatcher).
@@ -10,7 +14,9 @@ import { PublicKey } from "@solana/web3.js";
 import type { Pool } from "../cg/census.js";
 import { HistoryStore, windowsFrom } from "../cg/history.js";
 import { lineFromHistory, LINE_HISTORY } from "../cg/line.js";
-import { CG_MARKETS, marketDef, type MarketDef } from "../cg/markets.js";
+import { BIRTHS_LAG, CG_MARKETS, marketDef, type MarketDef } from "../cg/markets.js";
+import fs from "node:fs";
+import path from "node:path";
 import { saveSnapshot, type Snapshot } from "../cg/snapshot.js";
 
 type Snap = Omit<Snapshot, "market" | "step" | "table">;
@@ -19,7 +25,7 @@ type Snap = Omit<Snapshot, "market" | "step" | "table">;
 export interface Readers {
   births(start: number, end: number): Promise<{ count: number; snap: Snap }>;
   club(classStart: number, classEnd: number): Promise<{ count: number; snap: Snap }>;
-  crown(): Promise<{ top: string[]; addresses: string[]; snap: Snap }>;
+  crown(): Promise<{ top: string[]; addresses: string[]; names?: string[]; snap: Snap }>;
   race(): Promise<{ a: number; b: number; snap: Snap }>;
   /** every pool created in [start, end) (backfill only; no snapshot) */
   birthsPools(start: number, end: number): Promise<Pool[]>;
@@ -37,6 +43,7 @@ export interface Report {
 }
 
 export const ZERO_HASH: number[] = Array(32).fill(0);
+const m0 = (market: number) => marketDef(market);
 const DEFAULT_KEY = PublicKey.default.toBase58();
 const iso = (unix: number) => new Date(unix * 1000).toISOString();
 
@@ -65,10 +72,36 @@ export class ProofBatcher {
 
 export const memoText = (batchSha256: string) => `twofaced proof ${batchSha256}`;
 
+/** What Crown and the race read when a round opened, by "market:close", kept on disk for the lock. */
+interface OpenRead { subject: string; a: number; b: number; hash: number[]; name?: string }
+/** A round whose close comes this long after its lock was opened under the old timing (counting after betting). */
+const OLD_TIMING = 60;
+
 export class Reports {
   private cache = new Map<string, Promise<any>>();
+  private opens: Record<string, OpenRead> = {};
+  private openFile: string;
 
-  constructor(private readers: Readers, private history: HistoryStore, private snapDir: string, private batch: ProofBatcher) {}
+  constructor(private readers: Readers, private history: HistoryStore, private snapDir: string, private batch: ProofBatcher) {
+    this.openFile = path.join(path.dirname(snapDir), "open-reports.json");
+    if (fs.existsSync(this.openFile)) this.opens = JSON.parse(fs.readFileSync(this.openFile, "utf8"));
+  }
+
+  private saveOpen(key: string, r: OpenRead) {
+    this.opens[key] = r;
+    const keys = Object.keys(this.opens);
+    if (keys.length > 400) for (const k of keys.slice(0, keys.length - 400)) delete this.opens[k];
+    fs.mkdirSync(path.dirname(this.openFile), { recursive: true });
+    fs.writeFileSync(this.openFile, JSON.stringify(this.opens));
+  }
+
+  /** Crown's champion for the round closing at `lockTs` (named when it opened), for the app's card. */
+  champion(lockTs: number): string | null {
+    return this.opens[`2:${lockTs}`]?.subject ?? null;
+  }
+  championName(lockTs: number): string | null {
+    return this.opens[`2:${lockTs}`]?.name ?? null;
+  }
 
   /** One promise per (step, market, lock time): concurrent and repeated asks share it; a failure is forgotten. */
   private once<T>(key: string, make: () => Promise<T>): Promise<T> {
@@ -88,7 +121,22 @@ export class Reports {
 
   open(market: number, lockTs: number): Promise<{ line: bigint; hash: number[] }> {
     const m = marketDef(market);
-    if (m.kind !== "over_under") return Promise.resolve({ line: 0n, hash: ZERO_HASH });
+    if (m.kind === "crown" || m.kind === "race") {
+      return this.once(`open:${market}:${lockTs}`, async () => {
+        const have = this.opens[`${market}:${lockTs}`];
+        if (have) return { line: 0n, hash: have.hash };
+        if (m.kind === "crown") {
+          const r = await this.readers.crown();
+          const hash = this.seal(m, "open", lockTs, r.snap);
+          this.saveOpen(`${market}:${lockTs}`, { subject: r.addresses[0], a: 0, b: 0, hash, name: r.names?.[0] });
+          return { line: 0n, hash };
+        }
+        const r = await this.readers.race();
+        const hash = this.seal(m, "open", lockTs, r.snap);
+        this.saveOpen(`${market}:${lockTs}`, { subject: DEFAULT_KEY, a: r.a, b: r.b, hash });
+        return { line: 0n, hash };
+      });
+    }
     return this.once(`open:${market}:${lockTs}`, async () => {
       const from = this.history.values(m.key).slice(-LINE_HISTORY);
       const line = lineFromHistory(from);
@@ -105,6 +153,9 @@ export class Reports {
     const m = marketDef(market);
     if (m.kind === "over_under") return Promise.resolve({ a: 0n, b: 0n, subject: DEFAULT_KEY, top: [], hash: ZERO_HASH });
     return this.once(`lock:${market}:${lockTs}`, async () => {
+      const o = this.opens[`${market}:${lockTs}`];
+      if (o) return { a: BigInt(o.a), b: BigInt(o.b), subject: o.subject, top: [], hash: o.hash };
+      // opened under the old timing (or before this keeper saved open reads): read now, as it used to
       if (m.kind === "crown") {
         const r = await this.readers.crown();
         return { a: 0n, b: 0n, subject: r.addresses[0], top: [], hash: this.seal(m, "lock", lockTs, r.snap) };
@@ -114,19 +165,24 @@ export class Reports {
     });
   }
 
-  settle(market: number, lockTs: number): Promise<Report> {
+  /** `closeTs` tells a round opened under the old timing (close well after lock) from a new one. */
+  settle(market: number, lockTs: number, closeTs: number = lockTs + m0(market).delay): Promise<Report> {
     const m = marketDef(market);
+    const old = closeTs - lockTs > OLD_TIMING;
     return this.once(`settle:${market}:${lockTs}`, async () => {
       switch (m.key) {
         case "births_1h":
         case "births_15m": {
-          const end = lockTs + m.run;
-          const r = await this.readers.births(lockTs, end);
-          this.history.add(m.key, { end, value: r.count });
+          // new: the round's own window shifted by CoinGecko's listing delay; old: counted after lock, 5 min delay
+          const [from, to] = old ? [lockTs, closeTs - 300] : [lockTs - m.betting - BIRTHS_LAG, lockTs - BIRTHS_LAG];
+          const r = await this.readers.births(from, to);
+          this.history.add(m.key, { end: lockTs, value: r.count });
           return { a: BigInt(r.count), b: 0n, subject: DEFAULT_KEY, top: [], hash: this.seal(m, "close", lockTs, r.snap) };
         }
         case "club_100": {
-          const r = await this.readers.club(lockTs - 3600, lockTs);
+          // new: the class born in the hour before the round opened; old: the hour before lock
+          const open = old ? lockTs : lockTs - m.betting;
+          const r = await this.readers.club(open - 3600, open);
           this.history.add(m.key, { end: lockTs, value: r.count });
           return { a: BigInt(r.count), b: 0n, subject: DEFAULT_KEY, top: [], hash: this.seal(m, "close", lockTs, r.snap) };
         }
@@ -150,18 +206,22 @@ export class Reports {
     const births = [b1, b15].filter(need);
     if (births.length) {
       const plans = births.map((m) => {
-        const lastEnd = Math.floor((now - m.delay) / m.run) * m.run; // the last window whose settle delay has passed
-        return { m, lastEnd, start: lastEnd - LINE_HISTORY * m.run };
+        const lastClose = Math.floor(now / m.betting) * m.betting; // the last round that has closed
+        const end = lastClose - BIRTHS_LAG; // its window, shifted by the listing delay
+        return { m, lastClose, end, start: end - LINE_HISTORY * m.betting };
       });
       const start = Math.min(...plans.map((p) => p.start));
-      const end = Math.max(...plans.map((p) => p.lastEnd));
+      const end = Math.max(...plans.map((p) => p.end));
       const pools = await this.readers.birthsPools(start, end);
-      for (const p of plans) for (const w of windowsFrom(pools, p.lastEnd, p.m.run, LINE_HISTORY)) this.history.add(p.m.key, w);
+      for (const p of plans) {
+        for (const w of windowsFrom(pools, p.end, p.m.betting, LINE_HISTORY)) this.history.add(p.m.key, { ...w, end: w.end + BIRTHS_LAG });
+      }
     }
     if (need(club)) {
-      const lock = Math.floor((now - club.run - club.delay) / club.spacing) * club.spacing; // that round's lock time
-      const r = await this.readers.club(lock - 3600, lock);
-      this.history.add(club.key, { end: lock, value: r.count, backfilled: true });
+      const close = Math.floor(now / club.betting) * club.betting; // the last club round that has closed
+      const open = close - club.betting;
+      const r = await this.readers.club(open - 3600, open);
+      this.history.add(club.key, { end: close, value: r.count, backfilled: true });
     }
   }
 }

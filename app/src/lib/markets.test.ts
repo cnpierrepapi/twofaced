@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  MARKETS, MARKET_ORDER, VOID, CROWN_TOP, emptyFacts, leanOf, lineLabel, openNote, pctChange, proofHref, settledText, sideWord, voidText,
+  MARKETS, MARKET_ORDER, VOID, CROWN_TOP, emptyFacts, lineLabel, openNote, pctChange, proofHref, settledText, sideWord, voidText,
   type Facts, type MarketsLive,
 } from './markets.ts'
 // the keeper lives outside the web app's folder (Railway builds app/ on its own), so its code loads only when tests run
@@ -30,6 +30,9 @@ test('same five markets as the keeper: ids, keys, sides and clocks', () => {
   assert.equal(CROWN_TOP, CROWN_TOP_N)
   assert.deepEqual([...MARKET_ORDER].sort(), [0, 1, 2, 3, 4], 'every market shown once')
   for (const m of MARKETS) assert.ok(!/—/.test(m.name + m.question), 'no em dashes in copy')
+  // his model 8 Dec: no counting after betting, every question is about the round itself
+  for (const m of MARKETS) assert.doesNotMatch(m.question, /after betting closes/, m.key)
+  for (const m of MARKETS) assert.deepEqual([m.run, m.delay], [0, 2], m.key)
 })
 
 test('side words per market (1 and 2 as on chain)', () => {
@@ -82,26 +85,13 @@ const live: MarketsLive = {
   names,
 }
 
-test('who is ahead while a round runs', () => {
-  const r = (market: number, f: Partial<Facts>, lockTs = 500) => ({ market, lockTs, facts: facts(f) })
-  assert.deepEqual(leanOf(r(0, { line: 2346 }), live), { side: 2, text: '1,200 so far. 1,147 more and OVER wins.' })
-  assert.deepEqual(leanOf(r(3, { line: 626 }, 800), live), { side: 1, text: '700 so far. Already over the line.' })
-  assert.equal(leanOf(r(0, { line: 2346 }, 999), live), null, 'no count for that round yet')
-  assert.deepEqual(leanOf(r(1, { line: 107 }), live), { side: 0, text: 'Counted 1 minute after the hour.' })
-  assert.deepEqual(leanOf(r(2, { subject: HK }), live), { side: 1, text: 'WETH / SOL is #2 right now.' })
-  assert.deepEqual(leanOf(r(2, { subject: QQ }), live), { side: 2, text: 'QQQQ…jiPm is out of the top 3 right now.' })
-  assert.deepEqual(leanOf(r(4, { lockA: 1_000_000, lockB: 2_000_000 }), live), { side: 1, text: 'Solana Meme +0.50%, AI Agents -0.10%.' })
-  assert.equal(leanOf(r(4, { lockA: 1_000_000, lockB: 2_000_000 }), null), null)
-  assert.equal(leanOf(r(4, { lockA: 1_000_000, lockB: 2_000_000 }), { ...live, race: null }), null)
-})
-
-test('a note on the betting card, from the live numbers', () => {
-  assert.equal(openNote(0, live), '1,153 new pools in the last hour.')
-  assert.equal(openNote(3, live), '274 new pools in the last 15 minutes.')
-  assert.equal(openNote(2, live), '#1 right now: ZEC / USDC')
-  assert.equal(openNote(1, live), null)
-  assert.equal(openNote(4, live), null)
-  assert.equal(openNote(0, null), null)
+test('a note on the betting card: only Crown, its champion for THIS round, named when the round opened (his model 8 Dec)', () => {
+  // no "so far" counts and no "right now" lines any more: the round opens, plays, closes, and the result shows
+  const withChamp: MarketsLive = { ...live, crown: { ...live.crown!, champions: [{ lockTs: 900, address: HK, name: 'WETH / SOL' }] } }
+  assert.equal(openNote(2, withChamp, 900), 'Champion: WETH / SOL')
+  assert.equal(openNote(2, withChamp, 1200), null, 'another round: its own champion, or nothing yet')
+  for (const m of [0, 1, 3, 4]) assert.equal(openNote(m, withChamp, 900), null)
+  assert.equal(openNote(2, null, 900), null)
 })
 
 test('proof links go to the saved CoinGecko snapshot, by market and fingerprint', () => {

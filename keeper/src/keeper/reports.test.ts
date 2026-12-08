@@ -1,4 +1,6 @@
-// What the keeper reports at open / lock / settle for each CoinGecko market (PLAN 14c), with fake CoinGecko readers:
+// What the keeper reports at open / lock / settle for each CoinGecko market (PLAN 14c), with fake CoinGecko readers.
+// HIS MODEL (8 Dec): one window per round, measured while betting is open, result at close. Below, the `lockTs` passed
+// to open/lock/settle is the round's close (betting and the measurement both end there). Checked here:
 // the right window for each market, one read per market round shared by its SOL and USDC tables, the line from
 // history, history updated once per settled window, every snapshot sealed and queued for the 10-minute memo.
 import { test } from "node:test";
@@ -31,7 +33,8 @@ function setup(over: Partial<Readers> = {}) {
   const history = new HistoryStore(path.join(dir, "cg-history.json"));
   const batch = new ProofBatcher(path.join(dir, "snapshots"));
   const reports = new Reports(readers, history, path.join(dir, "snapshots"), batch);
-  return { dir, calls, readers, history, batch, reports };
+  const again = () => new Reports(readers, history, path.join(dir, "snapshots"), batch); // a keeper restart
+  return { dir, calls, readers, history, batch, reports, again };
 }
 
 test("open: an OVER/UNDER market's line is the median of its history, sealed; Crown and the race have no line", async () => {
@@ -44,8 +47,19 @@ test("open: an OVER/UNDER market's line is the median of its history, sealed; Cr
   assert.ok(sealed.ok);
   assert.deepEqual(sealed.snapshot.result, { line: 1850, from: [1700, 1900, 1800, 2100, 1600, 2000] });
   assert.equal(batch.pending().length, 1);
+});
+
+test("open: Crown names its champion and the race reads both caps WHEN THE ROUND OPENS, sealed; no line", async () => {
+  const { reports, calls, batch } = setup();
   const c = await reports.open(2, H + 300);
-  assert.deepEqual([c.line, c.hash], [0n, ZERO_HASH]);
+  assert.equal(c.line, 0n);
+  assert.notDeepEqual(c.hash, ZERO_HASH);
+  const r = await reports.open(4, H + 1800);
+  assert.equal(r.line, 0n);
+  assert.notDeepEqual(r.hash, ZERO_HASH);
+  assert.deepEqual(calls, ["crown", "race"]);
+  assert.equal(batch.pending().length, 2);
+  assert.equal(reports.champion(H + 300), A1, "the app shows the champion while the round is open");
 });
 
 test("open: no history and nothing to backfill = no line, so no round (retried next tick)", async () => {
@@ -53,19 +67,38 @@ test("open: no history and nothing to backfill = no line, so no round (retried n
   await assert.rejects(reports.open(3, H + 900), /no history/);
 });
 
-test("lock: count markets report nothing; Crown names the #1 pool; the race reports both caps", async () => {
+test("lock: count markets report nothing; Crown and the race hand in what they read at open, with no new read", async () => {
   const { reports, calls } = setup();
   const ou = await reports.lock(0, H + 3600);
   assert.deepEqual([ou.a, ou.b, ou.subject, ou.hash], [0n, 0n, PublicKey.default.toBase58(), ZERO_HASH]);
-  assert.deepEqual(calls, [], "no CoinGecko call for an OVER/UNDER lock");
+  const co = await reports.open(2, H + 300);
+  const ro = await reports.open(4, H + 1800);
+  calls.length = 0;
   const cr = await reports.lock(2, H + 300);
-  assert.deepEqual([cr.a, cr.b, cr.subject], [0n, 0n, A1]);
-  assert.notDeepEqual(cr.hash, ZERO_HASH);
+  assert.deepEqual([cr.a, cr.b, cr.subject, cr.hash], [0n, 0n, A1, co.hash]);
   const r = await reports.lock(4, H + 1800);
-  assert.deepEqual([r.a, r.b, r.subject], [1_600_000_000n, 2_400_000_000n, PublicKey.default.toBase58()]);
+  assert.deepEqual([r.a, r.b, r.subject, r.hash], [1_600_000_000n, 2_400_000_000n, PublicKey.default.toBase58(), ro.hash]);
+  assert.deepEqual(calls, [], "lock reads nothing new");
 });
 
-test("settle reads the right window: births = the run after lock; $100 club = the class born in the hour before lock", async () => {
+test("the open read survives a keeper restart (saved next to the snapshots)", async () => {
+  const { reports, again, calls } = setup();
+  await reports.open(2, H + 300);
+  calls.length = 0;
+  const cr = await again().lock(2, H + 300);
+  assert.equal(cr.subject, A1);
+  assert.deepEqual(calls, []);
+  assert.equal(again().champion(H + 300), A1);
+});
+
+test("a round opened under the old timing (no open read) still locks: it reads at lock, as it used to", async () => {
+  const { reports, calls } = setup();
+  const cr = await reports.lock(2, H + 300);
+  assert.equal(cr.subject, A1);
+  assert.deepEqual(calls, ["crown"]);
+});
+
+test("settle reads the round's own window: births = [open - 2 min, close - 2 min); $100 club = the class born the hour before open", async () => {
   const { reports, calls } = setup();
   const b1 = await reports.settle(0, H + 3600);
   assert.deepEqual([b1.a, b1.b, b1.top], [1_234n, 0n, []]);
@@ -77,7 +110,15 @@ test("settle reads the right window: births = the run after lock; $100 club = th
   assert.deepEqual([cr.a, cr.top], [0n, [A1, A2, A3]]);
   const r = await reports.settle(4, H + 1800);
   assert.deepEqual([r.a, r.b], [1_600_000_000n, 2_400_000_000n]);
-  assert.deepEqual(calls, ["births 3600 7200", "births 900 1800", "club 0 3600", "crown", "race"]);
+  assert.deepEqual(calls, ["births -120 3480", "births -120 780", "club -3600 0", "crown", "race"]);
+});
+
+test("a round opened under the old timing (close well after lock) settles on its old window", async () => {
+  const { reports, calls } = setup();
+  await reports.settle(0, H, H + 3600 + 300); // old births 1h: lock H, close H + 1h + 5 min, counted [H, H + 1h)
+  await reports.settle(3, H, H + 900 + 300);
+  await reports.settle(1, H, H + 3600 + 60); // old club: the class born in the hour before lock
+  assert.deepEqual(calls, ["births 0 3600", "births 0 900", "club -3600 0"]);
 });
 
 test("the SOL and USDC tables of a market round share ONE read (same number, same hash), even asked at once", async () => {
@@ -92,16 +133,18 @@ test("the SOL and USDC tables of a market round share ONE read (same number, sam
 test("a failed read is not cached: the next try reads again", async () => {
   let n = 0;
   const { reports } = setup({ race: async () => { n++; if (n === 1) throw new Error("CoinGecko 503"); return { a: 5, b: 6, snap: snap({}) }; } });
-  await assert.rejects(reports.lock(4, H + 1800), /503/);
-  const r = await reports.lock(4, H + 1800);
-  assert.deepEqual([r.a, r.b], [5n, 6n]);
+  await assert.rejects(reports.open(4, H + 1800), /503/);
+  const r = await reports.open(4, H + 1800);
+  assert.equal(r.line, 0n);
+  const l = await reports.lock(4, H + 1800);
+  assert.deepEqual([l.a, l.b], [5n, 6n]);
 });
 
-test("a settled count goes into the market's history once (window end = lock + run); Crown and the race keep none", async () => {
+test("a settled count goes into the market's history once (keyed by the round's close); Crown and the race keep none", async () => {
   const { reports, history } = setup();
   await reports.settle(3, H + 900);
   await reports.settle(3, H + 900);
-  assert.deepEqual(history.entries("births_15m"), [{ end: H + 1800, value: 1234 }]);
+  assert.deepEqual(history.entries("births_15m"), [{ end: H + 900, value: 1234 }]);
   await reports.settle(1, H + 3600);
   assert.deepEqual(history.entries("club_100"), [{ end: H + 3600, value: 77 }]);
   await reports.settle(2, H + 300);
@@ -118,13 +161,14 @@ test("backfill: one census fills both births markets' history; the club gets the
   const census = pools(H - 3600, 2, now); // a pool every 2 s
   const { reports, history, calls } = setup({ birthsPools: async (s: number, e: number) => { calls.push(`backfill ${s - H} ${e - H}`); return census.filter((p) => p.createdAt >= s && p.createdAt < e); } });
   await reports.backfill(now);
-  // births 1h: the 6 hours ending at the last boundary whose 5-minute delay has passed (H + 7h)
+  // births 1h: the 6 rounds that closed by H + 7h, each counted on [open - 2 min, close - 2 min), keyed by close
   assert.deepEqual(history.entries("births_1h").map((e) => [e.end - H, e.value]), [1, 2, 3, 4, 5, 6].map((k) => [(k + 1) * 3600, 1800]));
-  // births 15m: the six 15-minute windows ending at H + 7h (H + 7h 15m hasn't ended yet)
+  // births 15m: the six 15-minute rounds that closed by H + 7h (the one closing H + 7h 15m is still open)
   assert.deepEqual(history.entries("births_15m").map((e) => [e.end - H, e.value]), [5, 4, 3, 2, 1, 0].map((k) => [7 * 3600 - k * 900, 450]));
   assert.ok(history.entries("births_1h").every((e) => e.backfilled));
-  // the club: the class born in [H+5h, H+6h), its h1 volume read now
-  assert.deepEqual(history.entries("club_100").map((e) => [e.end - H, e.value, e.backfilled]), [[6 * 3600, 77, true]]);
+  // the club: the round that closed at H + 7h followed the class born in [H+5h, H+6h); its h1 volume read now
+  assert.deepEqual(history.entries("club_100").map((e) => [e.end - H, e.value, e.backfilled]), [[7 * 3600, 77, true]]);
+  assert.ok(calls.includes("club 18000 21600"));
   assert.equal(calls.filter((c) => c.startsWith("backfill")).length, 1, "one census for both births markets");
   // a second backfill with history in place reads nothing
   const before = calls.length;

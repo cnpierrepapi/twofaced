@@ -154,7 +154,7 @@ async function buildIx(a: Action, s: FullSlot) {
       return ix("lock_round", Buffer.concat([i64(r.a), i64(r.b), new PublicKey(r.subject).toBuffer(), Buffer.from(r.hash)]), base_);
     }
     case "settle": {
-      const r = a.late ? NOTHING : await reports.settle(s.market, s.lockTs);
+      const r = a.late ? NOTHING : await reports.settle(s.market, s.lockTs, s.closeTs);
       return ix("settle_round", Buffer.concat([i64(r.a), i64(r.b), keys(r.top), Buffer.from(r.hash)]), { ...base_, pool_permission: poolPermission(s.slotId) });
     }
     case "pay": {
@@ -468,7 +468,15 @@ function liveView() {
   return {
     at: now, network: NETWORK,
     births: { at: live.birthsAt, last15m: rolling.count(now - 900, now), last1h: rolling.count(now - 3600, now), rounds },
-    crown: live.crown, race: live.race,
+    // Crown's champion for each open round, named when the round opened (his model 8 Dec: shown on the card)
+    crown: live.crown && {
+      ...live.crown,
+      champions: (latest?.slots ?? []).filter((s) => s.market === 2 && s.status === "open").flatMap((s) => {
+        const address = reports.champion(s.lockTs);
+        return address ? [{ lockTs: s.lockTs, address, name: reports.championName(s.lockTs) ?? "" }] : [];
+      }),
+    },
+    race: live.race,
     proof: { snapshots: "/proof/<market>/<sha256>.json.gz (sha256 of the gunzipped bytes)", memo: "a Solana memo every 10 min: twofaced proof <sha256 of the batch file /proof/batch/...>" },
   };
 }

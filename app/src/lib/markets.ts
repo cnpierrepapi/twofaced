@@ -23,23 +23,23 @@ export interface MarketInfo {
 export const MARKETS: readonly MarketInfo[] = [
   {
     id: 0, key: 'births_1h', name: 'Births next hour', short: 'Births 1h', kind: 'over_under', sides: ['OVER', 'UNDER'],
-    question: 'How many new Solana pools show up in the hour after betting closes?', betting: 3600, run: 3600, delay: 300,
+    question: 'How many new Solana pools does CoinGecko list during this hour?', betting: 3600, run: 0, delay: 2,
   },
   {
     id: 1, key: 'club_100', name: '$100 club', short: '$100 club', kind: 'over_under', sides: ['OVER', 'UNDER'],
-    question: 'Pools born in the last hour of betting. How many trade $100 or more in the hour after?', betting: 3600, run: 3600, delay: 60,
+    question: 'Pools born in the hour before this round opened. How many trade $100 or more during the round?', betting: 3600, run: 0, delay: 2,
   },
   {
     id: 2, key: 'crown', name: 'Crown', short: 'Crown', kind: 'crown', sides: ['HOLDS', 'FALLS'],
-    question: 'The #1 trending Solana pool when betting closes. Is it still top 3 five minutes later?', betting: 300, run: 300, delay: 0,
+    question: 'The #1 trending Solana pool when this round opened. Is it still top 3 when the round closes?', betting: 300, run: 0, delay: 2,
   },
   {
     id: 3, key: 'births_15m', name: 'Births next 15 min', short: 'Births 15m', kind: 'over_under', sides: ['OVER', 'UNDER'],
-    question: 'How many new Solana pools show up in the 15 minutes after betting closes?', betting: 900, run: 900, delay: 300,
+    question: 'How many new Solana pools does CoinGecko list during these 15 minutes?', betting: 900, run: 0, delay: 2,
   },
   {
     id: 4, key: 'race', name: 'Category race', short: 'Race', kind: 'race', sides: ['SOLANA MEME', 'AI AGENTS'],
-    question: 'Solana memes or AI agents. Whose market cap grows more, in percent, in the 30 minutes after betting closes?', betting: 1800, run: 1800, delay: 0,
+    question: 'Solana memes or AI agents. Whose market cap grows more, in percent, during this round?', betting: 1800, run: 0, delay: 2,
   },
 ]
 /** Fastest first, so there's always something about to happen at the top. */
@@ -84,7 +84,8 @@ export const emptyFacts = (): Facts => ({
 export interface MarketsLive {
   at: number
   births: { last15m: number; last1h: number; rounds: { market: number; lockTs: number; end: number; soFar: number }[] } | null
-  crown: { top: { address: string; name: string }[] } | null
+  /** top = live trending; champions = each open Crown round's champion, named when the round opened */
+  crown: { top: { address: string; name: string }[]; champions?: { lockTs: number; address: string; name: string }[] } | null
   race: { a: number; b: number } | null
   /** pool names seen so far, by address (a Crown pool keeps its name after it leaves the top 3) */
   names: Record<string, string>
@@ -138,36 +139,12 @@ export function voidText(f: Facts, players: number): string {
   }
 }
 
-/** A running round: who's ahead right now, from the keeper's live numbers. null = nothing to say yet. */
-export function leanOf(r: { market: number; lockTs: number; facts: Facts }, live: MarketsLive | null): { side: 0 | 1 | 2; text: string } | null {
-  const m = MARKETS[r.market]
-  if (!m) return null
-  if (m.key === 'club_100') return { side: 0, text: 'Counted 1 minute after the hour.' }
-  if (!live) return null
-  if (m.kind === 'over_under') {
-    const c = live.births?.rounds.find((x) => x.market === r.market && x.lockTs === r.lockTs)
-    if (!c) return null
-    if (c.soFar > r.facts.line) return { side: 1, text: `${n0(c.soFar)} so far. Already over the line.` }
-    return { side: 2, text: `${n0(c.soFar)} so far. ${n0(r.facts.line + 1 - c.soFar)} more and OVER wins.` }
-  }
-  if (m.kind === 'crown') {
-    if (!r.facts.subject || !live.crown) return null
-    const rank = live.crown.top.findIndex((t) => t.address === r.facts.subject)
-    const who = poolName(r.facts.subject, live.names)
-    return rank >= 0 && rank < CROWN_TOP ? { side: 1, text: `${who} is #${rank + 1} right now.` } : { side: 2, text: `${who} is out of the top ${CROWN_TOP} right now.` }
-  }
-  if (!live.race) return null
-  return raceLine(r.facts.lockA, r.facts.lockB, live.race.a, live.race.b)
-}
-
-/** One line of live context on a betting card, or null. */
-export function openNote(market: number, live: MarketsLive | null): string | null {
-  if (!live) return null
-  const key = MARKETS[market]?.key
-  if (key === 'births_1h' && live.births) return `${n0(live.births.last1h)} new pools in the last hour.`
-  if (key === 'births_15m' && live.births) return `${n0(live.births.last15m)} new pools in the last 15 minutes.`
-  if (key === 'crown' && live.crown?.top[0]) return `#1 right now: ${live.crown.top[0].name}`
-  return null
+/** One line on a betting card, or null. His model 8 Dec: no "so far" or "right now" lines; only Crown's champion for this
+ * round (the #1 pool when it opened), which the question is about. */
+export function openNote(market: number, live: MarketsLive | null, lockTs: number): string | null {
+  if (MARKETS[market]?.key !== 'crown') return null
+  const c = live?.crown?.champions?.find((x) => x.lockTs === lockTs)
+  return c ? `Champion: ${c.name || poolName(c.address, live?.names ?? {})}` : null
 }
 
 /** The saved CoinGecko snapshot behind a fingerprint (served by our web server from the keeper). */

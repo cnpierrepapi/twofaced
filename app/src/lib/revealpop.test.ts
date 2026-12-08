@@ -51,22 +51,22 @@ test('a refunded round says why and gives the stake back', () => {
   assert.match(c.you ?? '', /got your 0\.01 .*back/)
 })
 
-test('the digest window: the first 6.5 minutes of every hour, when all five markets settle', () => {
-  assert.equal(DIGEST_WINDOW, 390)
+test('the digest window: the first minute of every hour, when all five markets close together (his model 8 Dec)', () => {
+  assert.equal(DIGEST_WINDOW, 60)
   assert.equal(inDigestWindow(3600 * 7), true)
-  assert.equal(inDigestWindow(3600 * 7 + 389), true)
-  assert.equal(inDigestWindow(3600 * 7 + 390), false)
-  assert.equal(inDigestWindow(3600 * 7 + 1800), false)
+  assert.equal(inDigestWindow(3600 * 7 + 59), true)
+  assert.equal(inDigestWindow(3600 * 7 + 60), false)
+  assert.equal(inDigestWindow(3600 * 7 + 300), false, "Crown's :05 round pops on its own")
 })
 
 test('the digest is ready once every market has settled this hour, or when the window ends', () => {
   const hour = 3600 * 100
   const at = (market: number, t: number) => ({ ...crown(), market, settledAt: t })
-  const four = [0, 1, 2, 3].map((m) => at(m, hour + 60))
-  assert.equal(digestReady(four, hour + 200), false)
-  assert.equal(digestReady([...four, at(4, hour + 5)], hour + 200), true)
-  assert.equal(digestReady(four, hour + 390), true, 'the window ended: show what came in')
-  assert.equal(digestReady([at(2, hour - 300)], hour + 390), false, 'nothing from this hour: no digest')
+  const four = [0, 1, 2, 3].map((m) => at(m, hour + 3))
+  assert.equal(digestReady(four, hour + 30), false)
+  assert.equal(digestReady([...four, at(4, hour + 4)], hour + 30), true)
+  assert.equal(digestReady(four, hour + 60), true, 'the window ended: show what came in')
+  assert.equal(digestReady([at(2, hour - 300)], hour + 60), false, 'nothing from this hour: no digest')
 })
 
 test('digest lines: one per market, newest round this hour, empty tables say so', () => {

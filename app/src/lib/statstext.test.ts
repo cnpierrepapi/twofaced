@@ -26,15 +26,15 @@ test('the board headline only names a reader whose worst case still beats the ba
 })
 
 test("round headline: who won in the market's own words, and whether the bar told the truth", () => {
-  // rounds are named by when betting closes (his feedback 8 Dec), never by a per-table number
-  const base = { market: 0, settledAt: Date.parse('2026-12-08T09:05:21Z') / 1000, visibleUp: 365, visibleDown: 336, realUp: 247, realDown: 454 }
+  // rounds are named by when they close (his model 8 Dec: results 2 s later), never by a per-table number
+  const base = { market: 0, settledAt: Date.parse('2026-12-08T09:00:03Z') / 1000, visibleUp: 365, visibleDown: 336, realUp: 247, realDown: 454 }
   const h = (x: Partial<typeof base> & { result: number }) => roundHeadline({ ...base, ...x }, 'UTC')
-  assert.equal(h({ result: 2 }), 'Births 1h 08:00 round: UNDER won. The bar said OVER.')
-  assert.equal(h({ result: 1 }), 'Births 1h 08:00 round: OVER won. The bar got it right.')
-  assert.equal(h({ result: 3 }), 'Births 1h 08:00 round was called off. Everyone got their stake back.')
-  assert.equal(h({ visibleUp: 10, visibleDown: 10, result: 1 }), 'Births 1h 08:00 round: OVER won. The bar was split.')
+  assert.equal(h({ result: 2 }), 'Births 1h 09:00 round: UNDER won. The bar said OVER.')
+  assert.equal(h({ result: 1 }), 'Births 1h 09:00 round: OVER won. The bar got it right.')
+  assert.equal(h({ result: 3 }), 'Births 1h 09:00 round was called off. Everyone got their stake back.')
+  assert.equal(h({ visibleUp: 10, visibleDown: 10, result: 1 }), 'Births 1h 09:00 round: OVER won. The bar was split.')
   assert.equal(h({ market: 2, result: 2 }), 'Crown 09:00 round: FALLS won. The bar said HOLDS.')
-  assert.equal(h({ market: 4, result: 1, visibleUp: 1, visibleDown: 9 }), 'Race 08:30 round: SOLANA MEME won. The bar said AI AGENTS.')
+  assert.equal(h({ market: 4, result: 1, visibleUp: 1, visibleDown: 9 }), 'Race 09:00 round: SOLANA MEME won. The bar said AI AGENTS.')
 })
 
 test('call-out lines say who, what, whether they were right, and what moved', () => {

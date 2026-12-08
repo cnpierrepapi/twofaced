@@ -31,29 +31,29 @@ const kinds = (a: Action[]) => a.map((x) => x.kind + ("slotId" in x ? `:${x.slot
 
 // ------------------------------------------------------------------ each market's clock
 
-test("each market's clock: betting = spacing, close = lock + run + delay, and a little betting time left to open", () => {
+test("each market's clock (his model 8 Dec): one window, betting all of it, close = lock + 2 s, no counting after", () => {
   const want: Record<number, RoundClock> = {
-    [BIRTHS_1H]: { spacing: 3600, betting: 3600, run: 3600, delay: 300, minBettingLeft: 120 },
-    [CLUB]: { spacing: 3600, betting: 3600, run: 3600, delay: 60, minBettingLeft: 120 },
-    [CROWN]: { spacing: 300, betting: 300, run: 300, delay: 0, minBettingLeft: 100 },
-    [BIRTHS_15M]: { spacing: 900, betting: 900, run: 900, delay: 300, minBettingLeft: 120 },
-    [RACE]: { spacing: 1800, betting: 1800, run: 1800, delay: 0, minBettingLeft: 120 },
+    [BIRTHS_1H]: { spacing: 3600, betting: 3600, run: 0, delay: 2, minBettingLeft: 120 },
+    [CLUB]: { spacing: 3600, betting: 3600, run: 0, delay: 2, minBettingLeft: 120 },
+    [CROWN]: { spacing: 300, betting: 300, run: 0, delay: 2, minBettingLeft: 100 },
+    [BIRTHS_15M]: { spacing: 900, betting: 900, run: 0, delay: 2, minBettingLeft: 120 },
+    [RACE]: { spacing: 1800, betting: 1800, run: 0, delay: 2, minBettingLeft: 120 },
   };
   for (const m of [0, 1, 2, 3, 4]) assert.deepEqual(clockFor(m), want[m], `market ${m}`);
   assert.equal(LOCK_WINDOW, 60);
   assert.equal(SETTLE_WINDOW, 300);
 });
 
-test("opens at the boundary in the first free table: Births 15m locks +15 min, settles from +35 min", () => {
+test("opens at the boundary in the first free table: Births 15m closes +15 min and settles 2 s later", () => {
   const a = decideMarket(BIRTHS_15M, lane(BIRTHS_15M), T + 3, new Memory());
-  assert.deepEqual(a, [{ kind: "open", slotId: 12, lockTs: T + 900, closeTs: T + 900 + 900 + 300 }]);
+  assert.deepEqual(a, [{ kind: "open", slotId: 12, lockTs: T + 900, closeTs: T + 902 }]);
 });
 
-test("Crown opens every 5 minutes and settles at lock + 5 min; the hourly markets settle 5 min / 1 min after the hour", () => {
-  assert.deepEqual(decideMarket(CROWN, lane(CROWN), T + 300 + 1, new Memory()), [{ kind: "open", slotId: 8, lockTs: T + 600, closeTs: T + 900 }]);
-  assert.deepEqual(decideMarket(BIRTHS_1H, lane(BIRTHS_1H), T + 1, new Memory()), [{ kind: "open", slotId: 0, lockTs: T + 3600, closeTs: T + 7200 + 300 }]);
-  assert.deepEqual(decideMarket(CLUB, lane(CLUB), T + 1, new Memory()), [{ kind: "open", slotId: 4, lockTs: T + 3600, closeTs: T + 7200 + 60 }]);
-  assert.deepEqual(decideMarket(RACE, lane(RACE), T + 1, new Memory()), [{ kind: "open", slotId: 16, lockTs: T + 1800, closeTs: T + 3600 }]);
+test("every market: the result comes when the round closes (Crown 5 min, race 30 min, hourly markets on the hour)", () => {
+  assert.deepEqual(decideMarket(CROWN, lane(CROWN), T + 300 + 1, new Memory()), [{ kind: "open", slotId: 8, lockTs: T + 600, closeTs: T + 602 }]);
+  assert.deepEqual(decideMarket(BIRTHS_1H, lane(BIRTHS_1H), T + 1, new Memory()), [{ kind: "open", slotId: 0, lockTs: T + 3600, closeTs: T + 3602 }]);
+  assert.deepEqual(decideMarket(CLUB, lane(CLUB), T + 1, new Memory()), [{ kind: "open", slotId: 4, lockTs: T + 3600, closeTs: T + 3602 }]);
+  assert.deepEqual(decideMarket(RACE, lane(RACE), T + 1, new Memory()), [{ kind: "open", slotId: 16, lockTs: T + 1800, closeTs: T + 1802 }]);
 });
 
 test("48: no second round for the same boundary, and no reopening a boundary whose round already finished", () => {
@@ -123,7 +123,7 @@ test("late lock: the 60 s window passes -> a moment's wait, then the round is se
 
 test("settling opens at close_ts and lasts 5 minutes; after that the round is settled as void", () => {
   const lock = T + 900;
-  const close = lock + 900 + 300;
+  const close = lock + 2;
   const s = lane(BIRTHS_15M, { 0: { ...roundIn(BIRTHS_15M, lock), status: "locked" } });
   const settles = (now: number) => decideMarket(BIRTHS_15M, s, now, new Memory()).filter((x) => x.kind === "settle");
   assert.deepEqual(settles(close - 1), []);
@@ -224,5 +224,5 @@ test("the SOL and USDC lanes of one market open their own rounds in their own ta
   const usdc = [0, 1, 2, 3].map((i) => slot(20 + 4 * CROWN + i)); // lane 7 = Crown/USDC, tables 28-31
   const all = [...lane(CROWN, { 0: roundIn(CROWN, T + 300) }), ...usdc];
   assert.deepEqual(kinds(decideMarket(CROWN, all, T + 30, new Memory())), []);
-  assert.deepEqual(decideMarket(7, all, T + 30, new Memory()), [{ kind: "open", slotId: 28, lockTs: T + 300, closeTs: T + 600 }]);
+  assert.deepEqual(decideMarket(7, all, T + 30, new Memory()), [{ kind: "open", slotId: 28, lockTs: T + 300, closeTs: T + 302 }]);
 });

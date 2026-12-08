@@ -36,9 +36,14 @@ export function parseKeeperMarkets(json: unknown, names: PoolNames): MarketsLive
     ? {
         top: c.top.filter((t: any) => obj(t) && typeof t.address === 'string' && SOLANA_KEY.test(t.address) && typeof t.name === 'string')
           .map((t: any) => ({ address: t.address as string, name: (t.name as string).trim().slice(0, 60) })),
+        // each open Crown round's champion, named when the round opened (his model 8 Dec)
+        champions: (Array.isArray(c.champions) ? c.champions : [])
+          .filter((t: any) => obj(t) && num(t.lockTs) && typeof t.address === 'string' && SOLANA_KEY.test(t.address))
+          .map((t: any) => ({ lockTs: t.lockTs as number, address: t.address as string, name: typeof t.name === 'string' ? t.name.trim().slice(0, 60) : '' })),
       }
     : null
   for (const t of crown?.top ?? []) names.add(t.address, t.name)
+  for (const t of crown?.champions ?? []) if (t.name) names.add(t.address, t.name)
   const r = json.race
   const race = obj(r) && num(r.a) && num(r.b) && r.a > 0 && r.b > 0 ? { a: r.a, b: r.b } : null
   return { at: json.at, births, crown, race, names: names.all() }
