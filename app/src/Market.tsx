@@ -10,6 +10,7 @@ import { Link } from './Link'
 import { Mask } from './Mask'
 import { BetPanel } from './BetPanel'
 import type { Player } from './lib/usePlayer'
+import { lastPlayedReveal, runningLabel, tableRound } from './lib/tablecards'
 
 const pctUp = (up: number, down: number) => (up + down > 0 ? (up / (up + down)) * 100 : 50)
 const cadence = (m: MarketInfo) => (m.betting >= 3600 ? 'every hour' : `every ${m.betting / 60} min`)
@@ -125,7 +126,7 @@ function Betting({ r, m, state, me, now, player }: { r: RoundView; m: MarketInfo
       <header>
         <span className="tag live">BETTING</span>
         <span className={`count mono ${left < 30 ? 'hot' : ''}`}>{clock(left)}</span>
-        <span className="meta">until betting closes</span>
+        <span className="meta">{tableRound(r.slotId, r.round)} · until betting closes</span>
       </header>
       {m.kind === 'over_under' && r.facts.line > 0 && <p className="theline"><span>{m.sides[0]} / {m.sides[1]}</span><b className="mono">{lineLabel(r.facts.line)}</b></p>}
       <div className="calls">
@@ -147,7 +148,8 @@ function Betting({ r, m, state, me, now, player }: { r: RoundView; m: MarketInfo
 }
 
 /** A round after betting closed, one line: who's ahead (from the keeper's live numbers) and how long is left. */
-function Running({ r, state, now }: { r: RoundView; state: LiveState; now: number }) {
+function Running({ r, state, now, me }: { r: RoundView; state: LiveState; now: number; me: string | null }) {
+  const label = runningLabel(r, me)
   const paying = r.status === 'settled'
   const lean = paying ? null : leanOf(r, state.markets)
   const side = paying ? (r.result === RESULT.UP ? 1 : r.result === RESULT.DOWN ? 2 : 0) : lean?.side ?? 0
@@ -155,10 +157,10 @@ function Running({ r, state, now }: { r: RoundView; state: LiveState; now: numbe
     ? (r.result === RESULT.VOID ? 'Refunding' : `${sideWord(r.market, r.result)} won`)
     : lean?.text ?? (r.status === 'locked' ? 'Counting…' : 'Locking…')
   return (
-    <div className={`runline ${side === 1 ? 'lean-up' : side === 2 ? 'lean-down' : ''}`}>
-      <span className="tag">{paying ? 'PAYING' : 'RUNNING'}</span>
+    <div className={`runline ${side === 1 ? 'lean-up' : side === 2 ? 'lean-down' : ''} ${label.tag === 'YOUR BET' ? 'mine' : ''}`}>
+      <span className="tag">{label.tag === 'YOUR BET' ? 'YOUR BET' : paying ? 'PAYING' : 'RUNNING'}</span>
       <b className="lead">{text}</b>
-      <span className="mono dim">{r.players.length}p</span>
+      <span className="mono dim">{label.round} · {r.players.length}p</span>
       <span className="mono t">{paying ? '' : clock(r.closeTs - now)}</span>
     </div>
   )
@@ -173,7 +175,7 @@ function Reveal({ v, state }: { v: RevealView; state: LiveState }) {
   const head = (
     <>
       <span className={`result ${v.result === RESULT.UP ? 'up' : v.result === RESULT.DOWN ? 'down' : 'dim'}`}>{isVoid ? 'REFUNDED' : `${sideWord(v.market, v.result)} WON`}</span>
-      <span className="dim"> · round {v.round}</span>
+      <span className="dim"> · {tableRound(v.slotId, v.round)}</span>
     </>
   )
   if (isVoid) return <div className="card reveal void"><div className="revline">{head}<span className="dim">{voidText(v.facts, v.players.length)}</span></div></div>
@@ -238,7 +240,7 @@ export function Market({ m, state, now, me, cur, player }: { m: MarketInfo; stat
   const mine = state.rounds.filter((r) => r.market === m.id && r.currency === cur)
   const open = mine.filter((r) => r.status === 'open' && now < r.lockTs).sort((a, b) => a.lockTs - b.lockTs)
   const running = mine.filter((r) => r.status === 'locked' || r.status === 'settled' || (r.status === 'open' && now >= r.lockTs)).sort((a, b) => a.closeTs - b.closeTs)
-  const last = state.reveals.find((v) => v.market === m.id && (v.currency ?? 'USDC') === cur)
+  const last = lastPlayedReveal(state.reveals, m.id, cur)
   const note = openNote(m.id, state.markets)
   return (
     <div className={`market m${m.id}`}>
@@ -249,7 +251,7 @@ export function Market({ m, state, now, me, cur, player }: { m: MarketInfo; stat
       <p className="question">{m.question}</p>
       {note && <p className="mnote mono">{note}</p>}
       {open.length ? open.map((r) => <Betting key={r.slotId} r={r} m={m} state={state} me={me} now={now} player={player} />) : <p className="quiet">Next round opens soon.</p>}
-      {running.length > 0 && <div className="runs">{running.map((r) => <Running key={r.slotId} r={r} state={state} now={now} />)}</div>}
+      {running.length > 0 && <div className="runs">{running.map((r) => <Running key={r.slotId} r={r} state={state} now={now} me={me} />)}</div>}
       {last && <Reveal v={last} state={state} />}
     </div>
   )

@@ -333,3 +333,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .revealpop-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--gold); transform-origin: left; animation: revealpop-timer 20s linear forwards; }
 @keyframes revealpop-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .revealpop-timer { animation: none; display: none; } }
+
+/* your locked bet: the running line says so (his bug report 8 Dec) */
+.runline.mine { outline: 2px solid var(--gold); outline-offset: -2px; }
+.runline.mine .tag { color: #120d00; background: var(--gold); }
