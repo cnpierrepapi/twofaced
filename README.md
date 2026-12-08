@@ -125,7 +125,7 @@ One round, start to end:
 5. The program settles: winners split the losing side, call-outs move profit, 3% of the winnings goes to the treasury. Then it makes that round's bets public. That's the reveal.
 6. The keeper pays everyone out on the rollup. Your winnings sit in your game money until you take them out through the shuttle.
 
-The rollup is why this works at all. Solana accounts are public, so a sealed bet can't live there. The rollup runs the same program inside TDX hardware with per-account read rules, and it's fast enough that a table can run a round every five minutes. If you open a rollup transaction in an explorer you'll see "success" and nothing else. No logs, no accounts. That's the privacy doing its job.
+The rollup is why this works at all. Solana accounts are public, so a sealed bet can't live there. The rollup runs the same program inside TDX hardware with per-account read rules, and it's fast enough that a table can run a round every five minutes. Open your bet in an explorer and you get "success" and nothing else. No instructions, no logs, no accounts. That's the privacy doing its job. Call-outs are a different story: they're meant to be public, so a call-out shows its accounts and logs like any normal transaction.
 
 ## What's in here
 
