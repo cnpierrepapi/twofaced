@@ -37,6 +37,26 @@ test('/roadmap opens the roadmap page; everything else is the town', () => {
   assert.equal(landingPage('/anything'), 'town')
 })
 
+test('the crowd gets personas with opinion markets, funded, source not named (his call 8 Dec)', () => {
+  const p = ROADMAP.find((i) => /crowd gets faces/i.test(i.title))!
+  assert.ok(p, 'crowd personas item listed')
+  assert.equal(p.when, 'later')
+  assert.match(p.body, /opinion markets/i)
+  assert.match(p.body, /persona/)
+  assert.match(p.body, /fund/)
+  assert.match(p.body, /really on/)
+  // his call: say they are funded, never where the money comes from
+  assert.doesNotMatch(p.body, /marketing|budget|3%|fee/i)
+  assert.ok(ROADMAP.indexOf(p) > ROADMAP.findIndex((i) => /opinion markets/i.test(i.title)), 'comes after opinion markets')
+})
+
+test('more CoinGecko markets and more data sources are on the roadmap (his call 8 Dec)', () => {
+  const m = ROADMAP.find((i) => /more markets/i.test(i.title))!
+  assert.ok(m, 'more markets item listed')
+  assert.match(m.body, /CoinGecko/)
+  assert.match(m.body, /other data sources/)
+})
+
 test('the call-out cap removal is listed as next and says both directions (his call 7 Dec)', () => {
   const cap = ROADMAP.find((i) => /whole profit/i.test(i.title))!
   assert.equal(cap.when, 'next')

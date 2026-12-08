@@ -29,6 +29,16 @@ export const ROADMAP: RoadmapItem[] = [
     when: 'later',
     body: "Markets where the crowd's money decides the answer. Most of the time people just copy a KOL, because everyone can watch the KOL's side fill up. Here you can't. The real money stays hidden, anyone can fake a crowd by calling one side and betting the other, and a KOL who really moves the room gets called HONEST by everyone, who then take a cut of every win. Following stops paying. Reading starts to.",
   },
+  {
+    title: 'The crowd gets faces',
+    when: 'later',
+    body: "The ten players we run today are just numbers. When opinion markets open, each one gets a persona: a name, a face, a take on things. We fund them, so their money is real. They call sides in public like everyone else. Your job is to work out which side each of them is really on.",
+  },
+  {
+    title: 'More markets, more data',
+    when: 'later',
+    body: "Every market today settles on a number CoinGecko publishes. More of those are coming. So are other data sources, for markets CoinGecko can't answer.",
+  },
 ]
 
 /** Which landing page a path shows. */
