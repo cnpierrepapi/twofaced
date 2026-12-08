@@ -76,46 +76,44 @@ It checks the file against its fingerprint and recounts the number with the same
 ## Under the hood
 
 ```mermaid
-flowchart LR
-  subgraph you["You"]
-    W["Wallet<br/>(Phantom, Solflare...)"]
-    PK["Play key<br/>made from one signed message"]
+flowchart TB
+  CG[("CoinGecko API + GeckoTerminal")]
+
+  subgraph players["Players"]
+    direction LR
+    W["Your wallet"] -- "signs once,<br/>sends SOL" --> PK["Your play key"]
+    C["The crowd<br/>ten players we run"]
   end
 
   subgraph railway["Railway"]
-    WEB["Web server<br/>app + live feed + stats + proof files"]
+    direction LR
     K["Keeper<br/>runs every round"]
-    C["Crowd<br/>ten players we run"]
+    WEB["Web server<br/>site, live feed, stats, proof files"]
   end
 
-  CG[("CoinGecko API<br/>+ GeckoTerminal")]
+  subgraph per["MagicBlock Private Ephemeral Rollup, inside Intel TDX"]
+    direction LR
+    T["20 tables<br/>calls are public"]
+    B["Sealed bets<br/>only you read yours"]
+    G["Game money<br/>+ player records"]
+  end
 
   subgraph sol["Solana mainnet"]
-    P["TWO FACED program"]
-    SH["MagicBlock shuttle<br/>money in and out"]
-    M["Proof memos<br/>every 10 min"]
+    direction LR
+    P["TWO FACED program<br/>delegated to the rollup"]
+    SH["Shuttle<br/>money in and out"]
+    M["Proof memo<br/>every 10 min"]
   end
 
-  subgraph per["MagicBlock Private Ephemeral Rollup (Intel TDX)"]
-    T["20 tables<br/>calls public"]
-    B["Sealed bets<br/>only you can read yours"]
-    G["Game money + player records"]
-  end
-
-  W -- "signs once" --> PK
-  W -- "plain transfers" --> PK
-  PK -- "adds / take-outs" --> SH
-  SH <--> G
-  PK -- "bets, call-outs<br/>no popups" --> T
+  PK -- "bets + call-outs,<br/>no popups" --> T
+  C -- "bets + call-outs" --> T
   T --- B
-  C -- "bets, call-outs" --> T
-  CG -- "counts, trending, market caps" --> K
-  K -- "open, lock, settle, pay<br/>+ snapshot fingerprints" --> T
-  K -- "batch fingerprints" --> M
-  P -. "same program,<br/>delegated to the rollup" .- T
-  T -- "live tables, reveals" --> WEB
-  K -- "live CoinGecko view,<br/>snapshot files" --> WEB
-  WEB -- "the site" --> you
+  CG -- "the numbers" --> K
+  K -- "open, lock, settle, pay" --> T
+  K -- "fingerprints" --> M
+  PK -- "adds, take-outs" --> SH
+  SH <--> G
+  T -- "tables + reveals" --> WEB
 ```
 
 One round, start to end:
