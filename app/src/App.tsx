@@ -4,6 +4,7 @@ import { WalletModalProvider } from '@solana/wallet-adapter-react-ui'
 import '@solana/wallet-adapter-react-ui/styles.css'
 import { netTag } from './lib/beta'
 import { LandedDialog } from './Landed'
+import { RevealPopup } from './RevealPopup'
 import { BROWSER_RPC, MARKETS, type LiveState, type Network } from './lib/game'
 import { MARKET_ORDER } from './lib/markets'
 import { useLive } from './lib/useLive'
@@ -43,6 +44,8 @@ export default function App() {
 function Game({ state, connected, now, network }: { state: LiveState | null; connected: boolean; now: number; network: Network }) {
   const route = useRoute()
   const onTables = route.page === 'tables'
+  // one market on its own page (his ask 8 Dec): /m/crown etc.
+  const single = route.page === 'market' ? MARKETS.find((m) => m.key === route.key) ?? null : null
   const player = usePlayer(network)
   const me = player.address ?? previewWallet(state?.network)
   const mine = route.page === 'player' && !!player.address && route.wallet === player.address
@@ -53,13 +56,14 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
   return (
     <div className="page">
       <nav className="navbar" aria-label="Pages">
-        <Link to={{ page: 'tables' }} className={`pagelink ${onTables ? 'on' : ''}`}>Tables</Link>
-        <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' && !mine ? 'on' : ''}`}>Stats</Link>
+        <Link to={{ page: 'tables' }} className={`pagelink ${onTables || single ? 'on' : ''}`}>Tables</Link>
+        <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' && route.page !== 'market' && !mine ? 'on' : ''}`}>Stats</Link>
         {player.address && <Link to={{ page: 'player', wallet: player.address }} className={`pagelink ${mine ? 'on' : ''}`}>My profile</Link>}
         <Help network={network} />
       </nav>
       <LandedDialog landed={player.justLanded} onClose={player.clearLanded} />
-      <header className={`top ${onTables ? '' : 'compact'}`}>
+      <RevealPopup state={state} me={me} only={single ? single.id : null} />
+      <header className={`top ${onTables || single ? '' : 'compact'}`}>
         <Link to={{ page: 'tables' }} className="wordmark-link" title="Back to the tables">
           <h1 className="wordmark" aria-label="TWO FACED">
             <span className="two">TWO</span>
@@ -81,7 +85,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
           </div>
         </div>
       </header>
-      {onTables && (
+      {(onTables || single) && (
         <div className="curbar">
           <span className="curbar-k">Play in</span>
           <div className="curseg" role="radiogroup" aria-label="Which tables: staked in SOL or USDC">
@@ -90,11 +94,16 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
           <span className="curbar-note">{cur === 'SOL' ? (curOptions.length === 1 ? 'Bet SOL, win SOL. USDC tables are on the roadmap.' : 'Bet SOL, win SOL.') : state?.network === 'mainnet' ? 'Bet USDC, win USDC.' : 'Bet test-USDC, win test-USDC. Play money.'}</span>
         </div>
       )}
-      {onTables && player.signedIn && player.busy.kind !== 'idle' && <div className="txbar"><Status p={player} /></div>}
+      {(onTables || single) && player.signedIn && player.busy.kind !== 'idle' && <div className="txbar"><Status p={player} /></div>}
       {onTables && state && <RevealBand state={state} cur={cur} />}
       {onTables && (
         <main className="tables">
           {state ? MARKET_ORDER.map((id) => MARKETS[id]).map((m) => <Market key={m.id} m={m} state={state} now={now} me={me} cur={cur} player={player} />) : <p className="loading">Pulling up a chair…</p>}
+        </main>
+      )}
+      {single && state && (
+        <main className="tables one">
+          <Market m={single} state={state} now={now} me={me} cur={cur} player={player} />
         </main>
       )}
       {route.page === 'board' && <BoardPage network={network} />}

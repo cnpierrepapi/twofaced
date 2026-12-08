@@ -313,3 +313,23 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .landed-ok { margin-top: 8px; width: 100%; min-height: 48px; background: var(--gold); color: #120d00; border: 0; border-radius: 2px; font-weight: 800; font-size: 15px; cursor: pointer; }
 .confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
 @media (max-width: 520px) { .landed { padding: 18px 18px 16px; } .landed h2 { font-size: 26px; } }
+
+/* one market on its own page (/m/crown etc.) */
+.tables.one { grid-template-columns: minmax(0, 760px); justify-content: center; }
+.tables.one .market { grid-column: auto; border-right: 0; }
+.market-link { color: inherit; text-decoration: none; }
+.market-link:hover, .market-link:focus-visible { text-decoration: underline; text-decoration-color: var(--acc); text-underline-offset: 6px; }
+/* the reveal popup (RevealPopup.tsx): same card as the landed dialog, lighter backdrop, a 20 s bar */
+.reveal-scrim { z-index: 58; background: rgba(4,4,6,.45); }
+.revealpop { border-top-color: var(--gold); overflow: hidden; }
+.revealpop .revealpop-you { color: var(--ink); font-weight: 800; }
+.revealpop .revealpop-you.won { color: var(--up); }
+.revealpop-acts { display: flex; gap: 10px; align-items: center; }
+.revealpop-acts .landed-ok { margin-top: 8px; flex: 1; }
+.revealpop-link { margin-top: 8px; min-height: 48px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-weight: 700; border-radius: 2px; }
+.digest { list-style: none; margin: 0 0 6px; padding: 0; }
+.digest li b { color: var(--ink); }
+.digest li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.45; color: #d6d4dd; }
+.revealpop-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--gold); transform-origin: left; animation: revealpop-timer 20s linear forwards; }
+@keyframes revealpop-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .revealpop-timer { animation: none; display: none; } }

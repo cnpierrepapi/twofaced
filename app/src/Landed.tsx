@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { wantsConfetti, type Landed } from './lib/landed'
 
 /** A short confetti burst on a canvas over the page (about 1.8 s), then it removes itself. */
-function burst(canvas: HTMLCanvasElement) {
+export function burst(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return () => {}
   const dpr = Math.min(2, window.devicePixelRatio || 1)

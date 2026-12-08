@@ -243,7 +243,7 @@ export function Market({ m, state, now, me, cur, player }: { m: MarketInfo; stat
   return (
     <div className={`market m${m.id}`}>
       <div className="market-head">
-        <h2>{m.name}</h2>
+        <h2><Link to={{ page: 'market', key: m.key }} className="market-link" title={`Open ${m.name} on its own page`}>{m.name}</Link></h2>
         <span className="every mono">{cadence(m)}</span>
       </div>
       <p className="question">{m.question}</p>
