@@ -86,6 +86,9 @@
 
 /* player */
 .sp-share { margin-left: auto; background: var(--gold); color: #120d00; border: 0; padding: 11px 16px; min-height: 44px; font-weight: 800; font-size: 14px; border-radius: 2px; cursor: pointer; box-shadow: 3px 3px 0 #000, 3px 3px 0 1px var(--gold); }
+/* your share card (ShareSheet.tsx): lime, the same as in the reveal popup, so it stands apart from the gold Copy link */
+.sp-share.sp-share-card { background: var(--up); color: #0b0f00; box-shadow: 3px 3px 0 #000, 3px 3px 0 1px var(--up); }
+.sp-share.sp-share-card + .sp-share { margin-left: 0; }
 .tiles { display: grid; grid-template-columns: 1.25fr 1.25fr 1fr 1fr; gap: 12px; }
 .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 150px; }
 .tile:first-child { border-top: 3px solid var(--up); }

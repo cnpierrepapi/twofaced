@@ -82,7 +82,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
           </div>
           <div className="stats mono">
             <div><b>{players}</b><span>at the tables</span></div>
-            <div><b>{liveBets}</b><span>bets open now</span></div>
+            <div><b>{liveBets}</b><span>{liveBets === 1 ? 'bet' : 'bets'} open now</span></div>
           </div>
         </div>
       </header>
@@ -110,7 +110,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
       )}
       {route.page === 'board' && <BoardPage network={network} />}
       {route.page === 'player' && <PlayerPage key={route.wallet} wallet={route.wallet} state={state} now={now} player={player} network={network} />}
-      {route.page === 'round' && <RoundPage key={`${route.slot}:${route.round}`} slot={route.slot} round={route.round} />}
+      {route.page === 'round' && <RoundPage key={`${route.slot}:${route.round}`} slot={route.slot} round={route.round} me={me} />}
     </div>
   )
 }

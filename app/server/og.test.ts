@@ -69,3 +69,37 @@ test('robots and sitemap are per host, and keep crawlers out of the API', () => 
   // an unknown host (someone's proxy) never gets our sitemap URLs pointed at it
   assert.match(robotsTxt('evil.example'), /Sitemap: https:\/\/twofaced.fun\/sitemap.xml/)
 })
+
+// ------------------------------------------------------------------ share cards (his ask 9 Dec)
+
+import { roundCard, roundCardImage, cardLine } from '../src/lib/sharecard.ts'
+const withCard = reveals.flatMap((r) => r.players.map((p) => ({ r, w: p.wallet, card: roundCard(r, p.wallet, {}) }))).filter((x) => x.card)
+const noCard = reveals.flatMap((r) => r.players.map((p) => ({ r, w: p.wallet, card: roundCard(r, p.wallet, {}) }))).filter((x) => !x.card && x.r.result !== 3)
+
+test('a round link shared by a winner previews their card, in third person', () => {
+  const { r, w, card } = withCard[0]
+  const m = metaFor(`/r/${r.slotId}/${r.round}`, store, {}, w)!
+  assert.equal(m.image?.url, `https://app.twofaced.fun${roundCardImage(card!)}`)
+  assert.equal(m.description, cardLine(card!))
+  const out = injectMeta(HTML, { ...m, url: `https://app.twofaced.fun/r/${r.slotId}/${r.round}?by=${w}` })
+  const url = m.image!.url
+  for (const tag of ['property="og:image"', 'property="og:image:secure_url"', 'name="twitter:image"']) assert.ok(out.includes(`${tag} content="${url}"`), tag)
+  assert.match(out, /property="og:image:type" content="image\/png"/)
+  assert.ok(!out.includes('/og-app-v'), 'the default picture is gone')
+  for (const tag of ['property="og:image"', 'name="twitter:image"', 'property="og:image:alt"', 'name="twitter:image:alt"']) assert.equal(out.split(tag).length - 1, 1, `exactly one ${tag}`)
+})
+
+test('a round link by someone with no card, or with junk in ?by, keeps the normal picture', () => {
+  assert.ok(noCard.length > 0)
+  const { r, w } = noCard[0]
+  assert.equal(metaFor(`/r/${r.slotId}/${r.round}`, store, {}, w)!.image, undefined)
+  assert.equal(metaFor(`/r/${r.slotId}/${r.round}`, store, {}, '"><script>')!.image, undefined)
+  assert.equal(metaFor(`/r/${r.slotId}/${r.round}`, store, {}, null)!.image, undefined)
+})
+
+test('a player link previews their profile card', () => {
+  const w = reveals[0].players[0].wallet
+  const m = metaFor(`/p/${w}`, store, {})!
+  assert.match(m.image?.url ?? '', new RegExp(`^https://app[.]twofaced[.]fun/card/p/${w}[.]png[?]v=[0-9a-z]+$`))
+  assert.equal(metaFor('/p/So11111111111111111111111111111111111111112', store, {})!.image, undefined)
+})

@@ -26,6 +26,7 @@ import { alertFor, notifierFromEnv, watchSite } from './alerts.ts'
 import { HistoryStore } from './history.ts'
 import { StatsApi } from './statsapi.ts'
 import { injectMeta, metaFor, robotsTxt, sitemapXml } from './og.ts'
+import { CardService } from './card.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
@@ -53,6 +54,8 @@ const handles = new HandleStore(path.join(DATA_DIR, 'handles.json'))
 const history = new HistoryStore(path.join(DATA_DIR, `history.${TAG}.db`))
 const imported = history.importJsonl(REVEALS_FILE)
 const stats = new StatsApi(history, () => handles.all())
+// share card images (card.ts): 30 fresh draws per visitor per minute, the last 300 kept in memory
+const cards = new CardService(history, () => handles.all(), { perMinute: 30, keep: 300 })
 console.log(`history: ${history.dataset().rounds.length} rounds (${imported} new from reveals.jsonl)`)
 
 // ------------------------------------------------------------------ the live state
@@ -231,6 +234,12 @@ http.createServer(guard((req, res) => {
       .catch(() => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }); res.end('keeper unreachable') })
     return
   }
+  if (url.pathname.startsWith('/card/')) {
+    cards.handle(url.pathname, ip)
+      .then((r) => { res.writeHead(r!.status, { 'content-type': r!.type, 'cache-control': r!.cache, 'access-control-allow-origin': '*' }); res.end(r!.body) })
+      .catch((e) => { console.error(`card failed: ${`${e?.message ?? e}`.slice(0, 160)}`); if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' }); res.end('card failed') })
+    return
+  }
   if (url.pathname === '/robots.txt') return send(req, res, 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' }, robotsTxt(String(req.headers.host ?? '')))
   if (url.pathname === '/sitemap.xml') return send(req, res, 200, { 'content-type': 'application/xml', 'cache-control': 'public, max-age=900' }, sitemapXml(String(req.headers.host ?? ''), history))
   if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok') }
@@ -243,9 +252,11 @@ http.createServer(guard((req, res) => {
   if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
   const isHtml = target.endsWith('.html')
   const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': isHtml ? 'no-cache' : url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' }
-  // shared player / round / board links get their own title and preview line
-  const meta = page === 'app.html' && target.endsWith('app.html') ? metaFor(url.pathname, history, handles.all()) : null
-  if (meta) return send(req, res, 200, headers, injectMeta(fs.readFileSync(target, 'utf8'), { ...meta, url: `https://app.twofaced.fun${url.pathname}` }))
+  // shared player / round / board links get their own title and preview line; a round link with ?by=<wallet> (and every
+  // player link) gets that player's share card as its picture
+  const by = url.searchParams.get('by')
+  const meta = page === 'app.html' && target.endsWith('app.html') ? metaFor(url.pathname, history, handles.all(), by) : null
+  if (meta) return send(req, res, 200, headers, injectMeta(fs.readFileSync(target, 'utf8'), { url: `https://app.twofaced.fun${url.pathname}`, ...meta }))
   send(req, res, 200, headers, fs.readFileSync(target), target)
 })).listen(PORT, '0.0.0.0', () => console.log(`web on :${PORT} (${NETWORK})`))
 

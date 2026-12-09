@@ -15,6 +15,8 @@ import { useCurrency } from './lib/useCurrency'
 import type { Baseline, Boards, Edge, MarketStats, PlayerStats, Rate, Rating } from './lib/stats'
 import { boardHeadline, calloutLine, edgeText, needText, pct, roundHeadline } from './lib/statstext'
 import { Mask } from './Mask'
+import { ShareCardButton } from './ShareSheet'
+import { fetchCard, roundCard } from './lib/sharecard'
 import { Link } from './Link'
 import { lockOf, roundName } from './lib/roundname'
 
@@ -293,6 +295,7 @@ export function PlayerPage({ wallet, state, now, player, network }: { wallet: st
           <h2>{name}</h2>
           <p className="sp-sub mono" title={wallet}>{short(wallet)}</p>
         </div>
+        {isMe && data?.stats && <ShareCardButton load={() => fetchCard(`/card/p/${wallet}.json`)} />}
         <Share />
       </div>
       {state && <InPlay wallet={wallet} state={state} now={now} player={player} isMe={isMe} />}
@@ -418,12 +421,12 @@ function HistoryItem({ r, handles, names }: { r: PlayerData['recent'][number]; h
 
 // ------------------------------------------------------------------ round
 
-export function RoundPage({ slot, round }: { slot: number; round: number }) {
+export function RoundPage({ slot, round, me }: { slot: number; round: number; me: string | null }) {
   const { data, error } = useJson<{ reveal: RevealView; bluffGap: number; handles: Record<string, string> }>(`/api/stats/round/${slot}/${round}`, 600_000)
   return (
     <section className="sp round">
       <Link to={{ page: 'board' }} className="sp-back">Leaderboard</Link>
-      {!data ? <Loading error={error} /> : <RoundBody v={data.reveal} gap={data.bluffGap} handles={data.handles} />}
+      {!data ? <Loading error={error} /> : <RoundBody v={data.reveal} gap={data.bluffGap} handles={data.handles} me={me} />}
     </section>
   )
 }
@@ -441,7 +444,7 @@ function SplitBar({ label, up, down, cur, sides }: { label: string; up: number; 
   )
 }
 
-function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: Record<string, string> }) {
+function RoundBody({ v, gap, handles, me }: { v: RevealView; gap: number; handles: Record<string, string>; me: string | null }) {
   const m = MARKETS[v.market]
   const cur: Currency = v.currency ?? 'USDC'
   const names = v.players.map((p) => nameOf(p.wallet, handles))
@@ -461,6 +464,7 @@ function RoundBody({ v, gap, handles }: { v: RevealView; gap: number; handles: R
           <b className="mono">{Math.round(gap * 100)}<small>pts</small></b>
           <span>between what the table said and where the money went</span>
         </div>
+        {me && <ShareCardButton card={roundCard(v, me, handles)} />}
         <Share />
       </div>
       <div className="splits">

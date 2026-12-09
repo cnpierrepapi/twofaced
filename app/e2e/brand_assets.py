@@ -1,7 +1,8 @@
 """Builds the favicon set and the link-preview images (code only, rendered in Chromium).
 python -I e2e/brand_assets.py <public_dir> [landing_url]
   favicon.svg, favicon-32.png, apple-touch-icon.png (180), icon-192.png, icon-512.png,
-  og-landing-v1.jpg (the live voxel island, 1200x630), og-app-v1.jpg (brand card, 1200x630)"""
+  og-landing-v2.jpg (the live voxel island, 1200x630), og-app-v2.jpg (brand card, 1200x630)
+  (v2 9 Dec: the CoinGecko markets; v1 still said SOL/BTC/WIF. A new name makes X and Telegram fetch it again.)"""
 import sys, os, io
 from playwright.sync_api import sync_playwright
 from PIL import Image
@@ -32,7 +33,7 @@ CARD = '''<html><head><link href="https://fonts.googleapis.com/css2?family=Anton
 .mask{position:absolute;right:70px;top:60px;width:300px;height:300px}
 .tag{position:absolute;right:70px;top:380px;font:700 18px 'JetBrains Mono',monospace;letter-spacing:3px;color:#ffcc4d}</style></head>
 <body><div class="glow"></div><div class="wm"><span class="two">TWO</span><span class="faced">FACED</span></div>
-<div class="mask">MASK</div><div class="tag">UP OR DOWN · SOL BTC WIF</div>
+<div class="mask">MASK</div><div class="tag">THE FIRST BLUFFING PREDICTION MARKET</div>
 <div class="line">Say one thing.<br><em>Bet another.</em></div>
 <div class="sub">Catch the liars at the table, or be one.</div></body></html>'''.replace("MASK", mask_svg(tile=False))
 
@@ -48,11 +49,13 @@ with sync_playwright() as p:
         pg.screenshot(path=os.path.join(out, name), omit_background=True)
     pg.set_viewport_size({"width": 1200, "height": 630})
     pg.set_content(CARD); pg.wait_for_timeout(1500)
-    jpg(pg.screenshot(), os.path.join(out, "og-app-v1.jpg"))
+    jpg(pg.screenshot(), os.path.join(out, "og-app-v2.jpg"))
     lp = b.new_page(viewport={"width": 1200, "height": 630})
     lp.add_init_script("localStorage.setItem('twofaced.guide.seen','1')")
     lp.goto(landing + "?stills"); lp.wait_for_function("window.__ready === true", timeout=40000); lp.wait_for_timeout(3000)
-    jpg(lp.screenshot(), os.path.join(out, "og-landing-v1.jpg"))
+    # no live numbers in the picture: they go stale the day it's made (v1 showed "DEVNET" and a WIF reveal)
+    lp.add_style_tag(content=".lp-live{display:none!important}"); lp.wait_for_timeout(500)
+    jpg(lp.screenshot(), os.path.join(out, "og-landing-v2.jpg"))
     b.close()
 for f in sorted(os.listdir(out)):
     print(f, os.path.getsize(os.path.join(out, f)), "bytes")

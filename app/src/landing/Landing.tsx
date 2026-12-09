@@ -134,7 +134,7 @@ export function Landing() {
       <footer className="lp-live mono" aria-live="polite">
         <span className={`dot ${connected ? 'on' : ''}`} />
         <span><b>{atTables}</b> at the tables</span>
-        <span><b>{openBets}</b> bets open</span>
+        <span><b>{openBets}</b> {openBets === 1 ? 'bet' : 'bets'} open</span>
         {(ticker ?? lastLine) && <span className={`lp-tick ${ticker ? 'fresh' : ''}`}>{ticker ?? `last reveal: ${lastLine}`}</span>}
         <span className={`lp-net ${state?.network === 'mainnet' ? 'beta' : ''}`}>{netTag(state?.network)}</span>
       </footer>

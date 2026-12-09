@@ -4,8 +4,11 @@ import { burst } from './Landed'
 import { wantsConfetti } from './lib/landed'
 import { Link } from './Link'
 import type { LiveState, RevealView } from './lib/game'
+import { roundCard, type RoundCard } from './lib/sharecard'
+import { ShareSheet } from './ShareSheet'
 
-type Pop = { kind: 'one'; card: RevealCard } | { kind: 'digest'; lines: string[] }
+/** share = your share card for that round (a win), when you played it */
+type Pop = { kind: 'one'; card: RevealCard; share: RoundCard | null } | { kind: 'digest'; lines: string[] }
 const keyOf = (v: RevealView) => `${v.slotId}:${v.round}`
 const CLOSE_AFTER_MS = 20_000
 
@@ -17,6 +20,7 @@ export function RevealPopup({ state, me, only }: { state: LiveState | null; me: 
   const seen = useRef<Set<string> | null>(null)
   const digestHour = useRef(-1)
   const [pop, setPop] = useState<Pop | null>(null)
+  const [sharing, setSharing] = useState<RoundCard | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -35,7 +39,7 @@ export function RevealPopup({ state, me, only }: { state: LiveState | null; me: 
     }
     if (inDigestWindow(now)) return // singles wait for the digest
     const single = fresh.filter((v) => v.players.length > 0 && (only === null || v.market === only)).sort((a, b) => b.settledAt - a.settledAt)[0]
-    if (single) setPop({ kind: 'one', card: revealCard(single, me, state.handles, state.markets?.names ?? {}) })
+    if (single) setPop({ kind: 'one', card: revealCard(single, me, state.handles, state.markets?.names ?? {}), share: me ? roundCard(single, me, state.handles) : null })
   }, [state, me, only])
 
   useEffect(() => {
@@ -48,7 +52,7 @@ export function RevealPopup({ state, me, only }: { state: LiveState | null; me: 
     return () => { clearTimeout(t); window.removeEventListener('keydown', onKey); stop() }
   }, [pop])
 
-  if (!pop) return null
+  if (!pop) return sharing ? <ShareSheet card={sharing} onClose={() => setSharing(null)} /> : null
   const close = () => setPop(null)
   return (
     <div className="scrim reveal-scrim" onClick={close}>
@@ -59,6 +63,7 @@ export function RevealPopup({ state, me, only }: { state: LiveState | null; me: 
             <h2 id="revealpop-title">{pop.card.title}</h2>
             {pop.card.lines.map((line) => <p key={line}>{line}</p>)}
             {pop.card.you && <p className={`revealpop-you ${pop.card.won ? 'won' : ''}`}>{pop.card.you}</p>}
+            {pop.share && <button className="landed-ok revealpop-share" onClick={() => { setSharing(pop.share); setPop(null) }}>Share your card</button>}
             <div className="revealpop-acts">
               <Link to={{ page: 'round', slot: pop.card.slot, round: pop.card.round }} className="revealpop-link">See the round</Link>
               <button className="landed-ok" onClick={close}>Got it</button>

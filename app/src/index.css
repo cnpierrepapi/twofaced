@@ -330,6 +330,27 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .digest { list-style: none; margin: 0 0 6px; padding: 0; }
 .digest li b { color: var(--ink); }
 .digest li { padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.45; color: #d6d4dd; }
+/* your share card (ShareSheet.tsx): lime in the popup so it doesn't fight the gold "Got it" */
+.revealpop-share { background: var(--up); color: #0b0f00; }
+.sharesheet { width: min(600px, 100%); border-top-color: var(--down); max-height: calc(100dvh - 40px); overflow-y: auto; }
+.sharesheet h2 { padding-right: 48px; }
+.sharesheet-x { position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; background: none; border: 0; color: var(--dim); font-size: 30px; line-height: 1; cursor: pointer; }
+.sharesheet-x:hover { color: var(--ink); }
+.sharesheet-img { position: relative; aspect-ratio: 1200 / 630; background: var(--panel2); border: 1px solid var(--line); margin-bottom: 12px; }
+.sharesheet-img.loading { background: linear-gradient(90deg, var(--panel) 0%, var(--panel2) 50%, var(--panel) 100%); background-size: 200% 100%; animation: sharesheet-shimmer 1.2s linear infinite; }
+.sharesheet-img img { display: block; width: 100%; height: auto; }
+.sharesheet-img.failed img { visibility: hidden; }
+.sharesheet-img p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--dim); text-align: center; padding: 0 20px; }
+@keyframes sharesheet-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sharesheet-img.loading { animation: none; } }
+.landed .sharesheet-text { font-size: 14px; color: var(--dim); }
+.sharesheet-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sharesheet-acts a.landed-ok, .sharesheet-acts a.landed-ok:visited { grid-column: 1 / -1; display: grid; place-items: center; text-decoration: none; margin-top: 0; color: #120d00; }
+.sharesheet-btn { min-height: 48px; display: grid; place-items: center; padding: 0 14px; background: none; border: 1px solid var(--line); color: var(--ink); text-decoration: none; font: inherit; font-weight: 700; font-size: 14.5px; border-radius: 2px; cursor: pointer; }
+.sharesheet-btn:hover { border-color: var(--dim); }
+.sharesheet-acts .sharesheet-btn:last-child:nth-child(even) { grid-column: 1 / -1; }
+.landed .sharesheet-note { margin: 8px 0 0; font-size: 13.5px; color: var(--up); }
+.landed .sharesheet-note:empty { margin: 0; }
 .revealpop-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--gold); transform-origin: left; animation: revealpop-timer 20s linear forwards; }
 @keyframes revealpop-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .revealpop-timer { animation: none; display: none; } }

@@ -6,14 +6,24 @@ import { aliasFor } from '../src/lib/names.ts'
 import { roundHeadline } from '../src/lib/statstext.ts'
 import { playerStats } from '../src/lib/stats.ts'
 import type { HistoryStore } from './history.ts'
+import { APP_URL, cardLine, profileCard, profileCardImage, roundCard, roundCardImage, roundShareUrl } from '../src/lib/sharecard.ts'
 
-export interface Meta { title: string; description: string; url?: string }
+/** image = a share card (card.ts) in place of the site's default picture */
+export interface Meta { title: string; description: string; url?: string; image?: { url: string; alt: string } }
 
-export function metaFor(pathname: string, store: HistoryStore, handles: Record<string, string>): Meta | null {
+const WALLET = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+
+/** `by` = the ?by=<wallet> on a shared round link: that player's card becomes the preview picture, when they have one. */
+export function metaFor(pathname: string, store: HistoryStore, handles: Record<string, string>, by?: string | null): Meta | null {
   const r = parseRoute(pathname)
   if (r.page === 'round') {
     const v = store.round(r.slot, r.round)
     if (!v) return null
+    const card = by && WALLET.test(by) ? roundCard(v, by, handles) : null
+    if (card) {
+      const line = cardLine(card)
+      return { title: `${card.name} on ${card.marketName} | TWO FACED`, description: line, url: roundShareUrl(card.slot, card.round, card.wallet), image: { url: `${APP_URL}${roundCardImage(card)}`, alt: line } }
+    }
     const bluffs = v.players.filter((p) => p.call !== p.realSide).length
     const calls = v.players.reduce((a, p) => a + p.challenges.length, 0)
     return { title: `${roundHeadline(v, 'UTC').replace(/(\d\d:\d\d) round/, '$1 UTC round')} | TWO FACED`, description: `${v.players.length} players, ${bluffs} bluffing, ${calls} call-outs. See who lied and who caught them.` }
@@ -23,7 +33,9 @@ export function metaFor(pathname: string, store: HistoryStore, handles: Record<s
     const s = playerStats(store.dataset()).players[r.wallet]
     if (!s) return { title: `${name} on TWO FACED`, description: 'No rounds yet. Say one thing, bet another.' }
     const reads = s.reads ? ` Reads right ${s.reads.k} of ${s.reads.n}.` : ''
-    return { title: `${name} on TWO FACED`, description: `Honest ${s.honest.k} of ${s.rounds}. ${s.bluffsWon} bluffs won.${reads}` }
+    const card = profileCard(store.dataset(), r.wallet, handles)
+    const image = card ? { url: `${APP_URL}${profileCardImage(card)}`, alt: cardLine(card) } : undefined
+    return { title: `${name} on TWO FACED`, description: `Honest ${s.honest.k} of ${s.rounds}. ${s.bluffsWon} bluffs won.${reads}`, image }
   }
   if (r.page === 'board') return { title: 'Who can read the table? | TWO FACED', description: 'Leaderboards for readers, poker faces, bluffers and bettors.' }
   return null
@@ -47,8 +59,20 @@ export function injectMeta(html: string, m: Meta): string {
     `<meta name="twitter:description" content="${esc(m.description)}" />`,
   ].join(NL)
   const block = /<!-- meta:start -->[\s\S]*?<!-- meta:end -->/
-  if (block.test(html)) return html.replace(block, () => `<!-- meta:start -->${NL}${tags}${NL}<!-- meta:end -->`)
-  return html.replace(/<title>[\s\S]*?<\/title>/, () => tags)
+  let out = block.test(html) ? html.replace(block, () => `<!-- meta:start -->${NL}${tags}${NL}<!-- meta:end -->`) : html.replace(/<title>[\s\S]*?<\/title>/, () => tags)
+  if (m.image) {
+    // a share card: same size as the default picture (1200x630), PNG instead of JPEG
+    const swap: [RegExp, string][] = [
+      [/(<meta property="og:image" content=")[^"]*(")/, m.image.url],
+      [/(<meta property="og:image:secure_url" content=")[^"]*(")/, m.image.url],
+      [/(<meta property="og:image:type" content=")[^"]*(")/, 'image/png'],
+      [/(<meta property="og:image:alt" content=")[^"]*(")/, m.image.alt],
+      [/(<meta name="twitter:image" content=")[^"]*(")/, m.image.url],
+      [/(<meta name="twitter:image:alt" content=")[^"]*(")/, m.image.alt],
+    ]
+    for (const [re, v] of swap) out = out.replace(re, (_, a, b) => `${a}${esc(v)}${b}`)
+  }
+  return out
 }
 
 // ------------------------------------------------------------------ robots.txt + sitemap.xml (per host)
