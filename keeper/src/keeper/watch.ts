@@ -64,6 +64,30 @@ export function findAnomalies(w: WatchInput): Anomaly[] {
   return out;
 }
 
+// ------------------------------------------------------------------ lane loops: stalled vs busy
+/** An idle lane loop ticks every few seconds; this long without a tick means it stopped. */
+export const IDLE_STALL_AFTER = 30;
+/** A lane in the middle of a step (an hourly Births settle reads 100-150 CoinGecko pages, 30 s+) is busy, not stalled.
+ * Only a step still running this long is trouble: it leaves time to act inside the 300 s settle window. */
+export const BUSY_STALL_AFTER = 240;
+
+export function stalledLanes(o: {
+  now: number; lanes: number[]; startedAt: number; marketOf: (lane: number) => number
+  lastTick: Record<number, number | undefined>; busySince: Record<number, number | undefined>
+}): Anomaly[] {
+  const out: Anomaly[] = [];
+  for (const l of o.lanes) {
+    const busy = o.busySince[l];
+    if (busy !== undefined) {
+      if (o.now - busy > BUSY_STALL_AFTER) out.push({ code: "keeper_loop_stalled", market: o.marketOf(l), lane: l, detail: `one step running for ${o.now - busy}s` });
+      continue;
+    }
+    const idle = o.now - (o.lastTick[l] ?? o.startedAt);
+    if (idle > IDLE_STALL_AFTER) out.push({ code: "keeper_loop_stalled", market: o.marketOf(l), lane: l, detail: `no keeper tick for ${idle}s` });
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ the reveal
 
 export interface RevealInput {

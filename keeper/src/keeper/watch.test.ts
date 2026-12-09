@@ -161,3 +161,31 @@ test("seat detail: every seat's call, real side, stake, payout and call-outs, in
     ],
   });
 });
+
+// 9 Dec 20:00 UTC: both Births lanes were mid-settle (an hourly census is 100-150 CoinGecko pages, 30 s+) and the
+// watcher called them "stalled" at 31 s. A lane in the middle of a step is busy, not stalled; only a step running far
+// past normal (BUSY_STALL_AFTER, inside the 300 s settle window) or an idle lane that stops ticking is trouble.
+import { BUSY_STALL_AFTER, IDLE_STALL_AFTER, stalledLanes } from "./watch.js";
+
+test("stall check: a lane busy on a settle for 60 s is not stalled", () => {
+  const out = stalledLanes({ now: 1000, lanes: [0, 3], lastTick: { 0: 940, 3: 940 }, busySince: { 0: 940, 3: 940 }, startedAt: 0, marketOf: (l) => l });
+  assert.deepEqual(out, []);
+});
+
+test("stall check: a step still running past BUSY_STALL_AFTER is reported, with how long", () => {
+  const out = stalledLanes({ now: 1000, lanes: [0], lastTick: { 0: 1000 - BUSY_STALL_AFTER - 5 }, busySince: { 0: 1000 - BUSY_STALL_AFTER - 1 }, startedAt: 0, marketOf: (l) => l });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].code, "keeper_loop_stalled");
+  assert.equal(out[0].lane, 0);
+  assert.match(out[0].detail, new RegExp(`one step running for ${BUSY_STALL_AFTER + 1}s`));
+});
+
+test("stall check: an idle lane that stops ticking is still reported after IDLE_STALL_AFTER", () => {
+  const out = stalledLanes({ now: 1000, lanes: [0, 1], lastTick: { 0: 1000 - IDLE_STALL_AFTER - 1, 1: 995 }, busySince: {}, startedAt: 0, marketOf: (l) => l + 10 });
+  assert.deepEqual(out.map((a) => [a.lane, a.market, a.detail]), [[0, 10, `no keeper tick for ${IDLE_STALL_AFTER + 1}s`]]);
+});
+
+test("stall check: a lane that never ticked counts from the keeper's start", () => {
+  assert.equal(stalledLanes({ now: 1000, lanes: [2], lastTick: {}, busySince: {}, startedAt: 990, marketOf: (l) => l }).length, 0);
+  assert.equal(stalledLanes({ now: 1000, lanes: [2], lastTick: {}, busySince: {}, startedAt: 900, marketOf: (l) => l }).length, 1);
+});

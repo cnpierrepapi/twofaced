@@ -36,7 +36,7 @@ import { RollingBirths, proofFile } from "./live.js";
 import { DATA_DIR, addClockSample, clockOffsetSeconds, emit, lastEvent, nowSec, onEmit, readEvents, rpcKind } from "./events.js";
 import { alertFor, notifierFromEnv, watchSite } from "./alerts.js";
 import { FullSlot, Snapshot, readReveal, readSnapshot, slotView } from "./onchain.js";
-import { findAnomalies, moneyOk, seatDetail, summarize, voidReason } from "./watch.js";
+import { findAnomalies, moneyOk, seatDetail, stalledLanes, summarize, voidReason } from "./watch.js";
 import { startTraffic } from "./traffic.js";
 import { guard, safeUrl } from "./httpsafe.js";
 import { tokenOk } from "./token.js";
@@ -96,6 +96,8 @@ let latest: Snapshot | null = null;
 let latestAt = 0;
 const actedAt: Record<number, number> = {};
 const lastTick: Record<number, number> = {};
+/** When each lane's current step began (unset while idle): busy, not stalled (watch.ts stalledLanes). */
+const busySince: Record<number, number | undefined> = {};
 const lastAction: Record<number, any> = {};
 let treasury: PublicKey;
 let slotRent = 0;
@@ -344,7 +346,7 @@ async function laneLoop(lane: number, drainOnly = false) {
         // retired lanes only finish what's left: never open a round there
         .filter((a) => !drainOnly || (a.kind !== "open" && a.kind !== "no_free_slot"))
         .sort((x, y) => PRIORITY[x.kind] - PRIORITY[y.kind]);
-      if (actions.some((a) => a.kind !== "wait" && a.kind !== "no_free_slot")) actedAt[lane] = Number.MAX_SAFE_INTEGER;
+      if (actions.some((a) => a.kind !== "wait" && a.kind !== "no_free_slot")) { actedAt[lane] = Number.MAX_SAFE_INTEGER; busySince[lane] = nowSec(); }
       // pay-outs go 3 per transaction (a full 32-player round: ~10 s instead of ~30 s)
       const paysBySlot = new Map<number, number[]>();
       for (const a of actions) if (a.kind === "pay") paysBySlot.set(a.slotId, [...(paysBySlot.get(a.slotId) ?? []), a.index]);
@@ -375,6 +377,7 @@ async function laneLoop(lane: number, drainOnly = false) {
     } finally {
       if (actedAt[lane] === Number.MAX_SAFE_INTEGER) actedAt[lane] = Date.now();
       lastTick[lane] = nowSec();
+      busySince[lane] = undefined;
     }
     await sleep(Math.max(200, TICK_MS - (Date.now() - tickStart)));
   }
@@ -398,9 +401,7 @@ async function watchLoop() {
       // an OVER/UNDER lane can't open before its market has a line (history backfill on first start): not "no round"
       const ready = LANES.filter((l) => { const m = CG_MARKETS[marketOfLane(l)]; return m.kind !== "over_under" || history.values(m.key).length > 0; });
       const anomalies = findAnomalies({ now, slots: snap.slots.map((s) => ({ ...s, lamports: s.lamports - slotRent })), cg: cgHealth, keeperLamports, activeLanes: ready });
-      for (const l of LANES) {
-        if (now - (lastTick[l] ?? startedAt) > 30) anomalies.push({ code: "keeper_loop_stalled", market: marketOfLane(l), lane: l, detail: `no keeper tick for ${now - (lastTick[l] ?? startedAt)}s` });
-      }
+      anomalies.push(...stalledLanes({ now, lanes: [...LANES], lastTick, busySince, startedAt, marketOf: marketOfLane }));
       const bucket = Math.floor(now / 300);
       for (const an of anomalies) {
         const key = `${an.code}:${an.slotId ?? (an.lane !== undefined ? "l" + an.lane : "m" + an.market)}:${an.round ?? ""}:${an.code === "cg_down" || an.code === "cg_budget" || an.code === "no_round" || an.code === "keeper_loop_stalled" ? bucket : ""}`;

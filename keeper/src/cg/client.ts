@@ -1,7 +1,7 @@
 // CoinGecko Pro API client for the keeper. The key comes from the CG_API_KEY variable (Railway) or, locally, line 70
 // of Documents/env.txt; it only ever goes in the request header, never in a URL, a log line or an error.
-// Rate limits (429) and server errors (5xx) are retried with backoff; anything else (a refused key, a bad request)
-// fails at once. Every attempt is counted per UTC day so the watcher can see the plan's budget.
+// Rate limits (429), CoinGecko's own timeouts (408) and server errors (5xx) are retried with backoff; anything else
+// (a refused key, a bad request) fails at once. Every attempt is counted per UTC day so the watcher can see the plan's budget.
 import fs from "node:fs";
 
 export const CG_BASE = "https://pro-api.coingecko.com/api/v3";
@@ -13,7 +13,7 @@ type FetchLike = (url: string, init: { headers: Record<string, string>; signal?:
 export interface CgClientOptions {
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
-  /** retries after the first try (rate limits / server errors only) */
+  /** retries after the first try (rate limits, timeouts, server errors only) */
   maxRetries?: number;
   timeoutMs?: number;
 }
@@ -71,7 +71,8 @@ export class CgClient {
         status = 0; // network trouble or timeout: retried like a server error
       }
       last = status;
-      const retryable = status === 0 || status === 429 || status >= 500;
+      // 408 = CoinGecko timed out on its side (9 Dec 20:00 UTC: one megafilter page threw away a whole Births settle census)
+      const retryable = status === 0 || status === 408 || status === 429 || status >= 500;
       if (!retryable) throw new Error(`CoinGecko ${pathname}: HTTP ${status}`);
       if (attempt < this.maxRetries) await this.sleep(Math.min(30_000, 1000 * 2 ** attempt));
     }
