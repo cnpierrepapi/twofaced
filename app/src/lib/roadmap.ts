@@ -20,6 +20,11 @@ export const ROADMAP: RoadmapItem[] = [
     body: 'Right now the key that deployed the program can also upgrade it. In Q1 2027 that power moves off the build machine to its own authority, set up for the post-quantum era.',
   },
   {
+    title: 'Play from any chain',
+    when: 'next',
+    body: "Right now you need SOL on Solana to get in. That's going. Send whatever you already hold, on Ethereum, Base, Arbitrum, Bitcoin, Tron and more, to your own deposit address and it turns up as SOL in your game money. Aurora Intents does the swap on the way in. Taking out runs the same road backwards, so winnings can go home to the chain they came from.",
+  },
+  {
     title: 'Perps',
     when: 'later',
     body: "Rounds stop ending and roll into one running position. The number everyone watches is your rolling profit, and the market's bluff index: how far the table's calls drift from where the money really sits.",

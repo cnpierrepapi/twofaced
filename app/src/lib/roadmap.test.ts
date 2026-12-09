@@ -64,3 +64,18 @@ test('the call-out cap removal is listed as next and says both directions (his c
   assert.match(cap.body, /lost/)
   assert.match(cap.body, /misread/)
 })
+
+test('play from any chain: Aurora Intents brings money in and takes winnings home (his ask 9 Dec)', () => {
+  const a = ROADMAP.find((i) => /any chain/i.test(i.title))!
+  assert.ok(a, 'any-chain item listed')
+  assert.equal(a.when, 'next')
+  assert.match(a.body, /Aurora Intents/)
+  assert.match(a.body, /SOL/)
+  assert.match(a.body, /deposit address/)
+  assert.match(a.body, /Taking out/, 'says the way back too')
+  // realistic place: after the three items already in the works, before everything marked later
+  const idx = ROADMAP.indexOf(a)
+  assert.equal(idx, ROADMAP.findLastIndex((i) => i.when === 'next'), 'last of the next items')
+  // no claim we haven't tested: signing in with a non-Solana wallet is still an open question
+  assert.doesNotMatch(a.body, /no (Solana )?wallet|without a (Solana )?wallet|MetaMask/i)
+})
