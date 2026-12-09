@@ -7,7 +7,10 @@
 //   - Call-outs: reads.ts picks who and when (60% of members read in a round, last call in the final 75 s, unread
 //     players twice as likely); LIAR or HONEST is HIS rule: history long-term, a coin flip on a cold start.
 //   - Loss cap: a member stops once it's down 70% of its funding (wallet SOL + game money + bets riding).
-//   - Rebalance: members above their funding hand the extra to members below theirs, as a token transfer on the rollup.
+//   - Rebalance (his ask 9 Dec): members above the START (their game money right after set-up) hand the extra to members
+//     below it, as a free token transfer on the rollup. Measured on game money + bets riding; wallet SOL is left out.
+//   - Bank refill (his ask 9 Dec): the 3% fee lands in the crowd bank; members below the refill level are topped up to
+//     it from the bank (never past it, never above the start). A short bank is split equally between them.
 
 export const CROWD = {
   joinChance: 0.5,
@@ -19,8 +22,10 @@ export const CROWD = {
   stakeMax: 3_500_000n,
   /** share of the funding a member may lose before it stops */
   lossCap: 0.7,
-  /** smallest top-up worth making (0.02 SOL) */
-  rebalanceMin: 20_000_000n,
+  /** smallest member-to-member top-up worth making (0.005 SOL; his ask 9 Dec, was 0.02) */
+  rebalanceMin: 5_000_000n,
+  /** smallest bank refill worth making (0.002 SOL) */
+  refillMin: 2_000_000n,
   /** his rule's prior: a cold start counts as this many calls, half of them bluffs */
   priorCalls: 10,
 } as const;
@@ -67,16 +72,19 @@ export function stopped(funding: bigint, x: Omit<Holding, "id">): boolean {
   return down * 10n >= funding * BigInt(Math.round(CROWD.lossCap * 10));
 }
 
-/** Top-ups from members above their funding to members below it: richest donor first, neediest first. Only game
- * money moves, no donor drops below its funding, and nothing under 0.02 SOL. */
-export function rebalancePlan(funding: bigint, members: Holding[]): { from: string; to: string; amount: bigint }[] {
+const inGame = (x: Omit<Holding, "id">) => x.game + x.riding;
+
+/** Top-ups from members above the START to members below it: richest donor first, neediest first. Measured on game
+ * money + bets riding (wallet SOL left out). Only free game money moves, no donor drops below the start, nothing under
+ * 0.005 SOL. */
+export function rebalancePlan(start: bigint, members: Holding[]): { from: string; to: string; amount: bigint }[] {
   const spare = new Map<string, bigint>();
   for (const m of members) {
-    const extra = total(m) - funding;
+    const extra = inGame(m) - start;
     spare.set(m.id, extra > 0n ? (extra < m.game ? extra : m.game) : 0n);
   }
   const needy = members
-    .map((m) => ({ id: m.id, short: funding - total(m) }))
+    .map((m) => ({ id: m.id, short: start - inGame(m) }))
     .filter((n) => n.short >= CROWD.rebalanceMin)
     .sort((a, b) => (b.short > a.short ? 1 : b.short < a.short ? -1 : 0));
   const moves: { from: string; to: string; amount: bigint }[] = [];
@@ -93,6 +101,39 @@ export function rebalancePlan(funding: bigint, members: Holding[]): { from: stri
     }
   }
   return moves;
+}
+
+/** Bank refill (his ask 9 Dec): members below `level` (game money + bets riding) are topped up to it from the bank. The
+ * level never goes above `start`. If the bank can't cover everyone, it's split equally between the members who are
+ * down, and nobody gets more than it needs (the spare goes to the others). Gaps and shares under 0.002 SOL are left. */
+export function refillPlan(o: { bank: bigint; level: bigint; start: bigint; members: Holding[] }): { to: string; amount: bigint }[] {
+  if (o.bank <= 0n) return [];
+  const level = o.level < o.start ? o.level : o.start;
+  const needs = o.members
+    .map((m) => ({ to: m.id, need: level - inGame(m) }))
+    .filter((n) => n.need >= CROWD.refillMin)
+    .sort((a, b) => (a.need > b.need ? 1 : a.need < b.need ? -1 : 0)); // smallest first for the equal split
+  const give = new Map<string, bigint>();
+  let left = o.bank;
+  let pending = needs;
+  while (pending.length) {
+    const share = left / BigInt(pending.length);
+    if (pending[0].need <= share) {
+      give.set(pending[0].to, pending[0].need);
+      left -= pending[0].need;
+      pending = pending.slice(1);
+      continue;
+    }
+    for (const p of pending) give.set(p.to, share);
+    break;
+  }
+  return needs
+    .map((n) => ({ to: n.to, amount: give.get(n.to) ?? 0n }))
+    .filter((x) => x.amount >= CROWD.refillMin)
+    .sort((a, b) => {
+      const na = needs.find((n) => n.to === a.to)!.need, nb = needs.find((n) => n.to === b.to)!.need;
+      return nb > na ? 1 : nb < na ? -1 : 0; // neediest first
+    });
 }
 
 /** Fix 1 (his yes 8 Dec): the real side of the next crowd bet in a round, given the crowd's money already there.

@@ -5,7 +5,10 @@
 // Bet sides and sizes are never logged.
 //
 // Env: NETWORK, CROWD (off = do nothing), CROWD_KEYS (JSON array of byte arrays; else the local files bot1..5.json),
-//      CROWD_FUNDING (lamports per member, default 100,000,000), BASE_RPC_URL, PORT.
+//      CROWD_FUNDING (lamports per member, default 100,000,000), BASE_RPC_URL, PORT,
+//      CROWD_START (each member's game money right after set-up; default 117,789,320, measured on mainnet 7 Dec),
+//      CROWD_REFILL_LEVEL (bank refills top members up to this; default 100,000,000, his ask 9 Dec),
+//      CROWD_BANK_KEY (JSON byte array; else the local file bots/bank.json; no bank = no refills).
 import http from "node:http";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { createTransferInstruction } from "@solana/spl-token";
@@ -18,9 +21,12 @@ import { readSnapshot, type FullSlot, type Snapshot } from "../keeper/onchain.js
 import { clockFor } from "../keeper/decide.js";
 import { currencyOf, marketOfSlot } from "../keeper/lanes.js";
 import { READS, calloutTimes, pickTarget } from "../keeper/reads.js";
-import { CROWD, crowdRealSide, liarChance, pickStake, rebalancePlan, roundJoiners, stopped, type Holding } from "./rules.js";
+import { CROWD, crowdRealSide, liarChance, pickStake, rebalancePlan, refillPlan, roundJoiners, stopped, type Holding } from "./rules.js";
+import fs from "node:fs";
 
 const FUNDING = BigInt(process.env.CROWD_FUNDING || 100_000_000);
+const START = BigInt(process.env.CROWD_START || 117_789_320);
+const REFILL_LEVEL = BigInt(process.env.CROWD_REFILL_LEVEL || 100_000_000);
 const SOL = new PublicKey(NATIVE_MINT);
 const MONEY_EVERY_MS = 60 * 60_000;
 const log = (type: string, data: Record<string, unknown> = {}) => console.log(JSON.stringify({ t: new Date().toISOString(), type, ...data }));
@@ -31,6 +37,14 @@ function loadMembers(): Keypair[] {
   const raw = process.env.CROWD_KEYS;
   if (raw) return (JSON.parse(raw) as number[][]).map((k) => Keypair.fromSecretKey(Uint8Array.from(k)));
   return Array.from({ length: 10 }, (_, i) => i + 1).map((i) => loadKey(`C:/Users/user/secrets/twofaced/${NETWORK}/bots/bot${i}.json`));
+}
+
+/** The crowd bank (his ask 9 Dec): the program's fee address; never plays. Null = no refills. */
+function loadBank(): Keypair | null {
+  const raw = process.env.CROWD_BANK_KEY;
+  if (raw) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(raw)));
+  const file = `C:/Users/user/secrets/twofaced/${NETWORK}/bots/bank.json`;
+  return fs.existsSync(file) ? loadKey(file) : null;
 }
 
 interface Member {
@@ -74,6 +88,8 @@ async function main() {
   for (const m of members) m.ready = await isReady(m.w).catch(() => false);
   log("crowd_start", { network: NETWORK, members: members.map((m) => ({ id: short(m.w), ready: m.ready })), funding: FUNDING.toString() });
   const reader = members[0].w;
+  const bank = loadBank();
+  log("crowd_bank", { bank: bank ? short(bank) : "none", start: START.toString(), refillLevel: REFILL_LEVEL.toString() });
 
   let snap: Snapshot | null = null;
   const latest = () => snap;
@@ -203,7 +219,8 @@ async function main() {
         log("crowd_error", { where: "balance", member: short(m.w), message: `${e?.message ?? e}`.slice(0, 160) });
       }
     }
-    const moves = rebalancePlan(FUNDING, holdings);
+    // 1) winners share with members below the start (his ask 9 Dec: measured against the start, 0.005 minimum)
+    const moves = rebalancePlan(START, holdings);
     for (const mv of moves) {
       const from = members.find((m) => m.w.publicKey.toBase58() === mv.from)!;
       const to = new PublicKey(mv.to);
@@ -216,6 +233,26 @@ async function main() {
         log("crowd_topup", { ok: false, from: mv.from.slice(0, 6), to: mv.to.slice(0, 6), error: `${e?.message ?? e}`.slice(0, 160) });
       }
     }
+    // 2) the bank tops members below the refill level up to it (split equally if it's short); free transfers on the rollup
+    let bankGame: bigint | null = null, refills = 0;
+    if (bank) {
+      try {
+        bankGame = await gameBalance(bank);
+        for (const r of refillPlan({ bank: bankGame, level: REFILL_LEVEL, start: START, members: holdings })) {
+          try {
+            await send(await er(bank), [createTransferInstruction(ata(bank.publicKey, SOL), ata(new PublicKey(r.to), SOL), bank.publicKey, r.amount)], [bank], "crowd refill", { quiet: true });
+            holdings.find((x) => x.id === r.to)!.game += r.amount;
+            bankGame -= r.amount;
+            refills++;
+            log("crowd_refill", { ok: true, to: r.to.slice(0, 6), amount: r.amount.toString() });
+          } catch (e: any) {
+            log("crowd_refill", { ok: false, to: r.to.slice(0, 6), error: `${e?.message ?? e}`.slice(0, 160) });
+          }
+        }
+      } catch (e: any) {
+        log("crowd_error", { where: "bank", message: `${e?.message ?? e}`.slice(0, 160) });
+      }
+    }
     for (const x of holdings) {
       const m = members.find((mm) => mm.w.publicKey.toBase58() === x.id)!;
       const was = m.stopped;
@@ -223,7 +260,7 @@ async function main() {
       if (m.stopped !== was) log(m.stopped ? "crowd_member_stopped" : "crowd_member_back", { member: short(m.w) });
     }
     const sum = holdings.reduce((a, x) => a + x.wallet + x.game + x.riding, 0n);
-    log("crowd_money", { members: holdings.length, total: sum.toString(), stopped: members.filter((m) => m.stopped).length, topups: moves.length });
+    log("crowd_money", { members: holdings.length, total: sum.toString(), stopped: members.filter((m) => m.stopped).length, topups: moves.length, refills, bank: bankGame?.toString() ?? "none" });
   };
   setTimeout(() => void money(), 60_000);
   setInterval(() => void money(), MONEY_EVERY_MS);
