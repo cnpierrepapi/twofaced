@@ -206,6 +206,25 @@ async function main() {
     if (planned.size > 5000) planned.clear();
   }, 3000);
 
+  /** Stakes the member has in bets that have landed and not paid out, read from its own bet accounts on the rollup
+   * (9 Dec fix: the in-memory list counts a bet from the moment it's planned, while the stake is still game money, and
+   * it starts empty after a restart; the hourly money check needs the exact figure). */
+  const ridingOnChain = async (m: Member): Promise<bigint> => {
+    const mine = (snap?.slots ?? []).filter((s) => {
+      const i = s.players.findIndex((p) => p.equals(m.w.publicKey));
+      return i >= 0 && !s.paid[i];
+    });
+    if (!mine.length) return 0n;
+    const infos = await (await er(m.w)).getMultipleAccountsInfo(mine.map((s) => betPda(s.slotId, m.w.publicKey)), "confirmed");
+    let sum = 0n;
+    infos.forEach((info, i) => {
+      if (!info?.data.length) return;
+      const b = coder.decode("Bet", info.data);
+      if (Number(b.round_number) === mine[i].roundNumber) sum += BigInt(b.amount.toString());
+    });
+    return sum;
+  };
+
   // ---- money: the loss cap and the rebalance, hourly (first check a minute after start)
   const money = async () => {
     const holdings: Holding[] = [];
@@ -213,7 +232,7 @@ async function main() {
       if (!m.ready) { m.ready = await isReady(m.w).catch(() => false); if (!m.ready) continue; }
       try {
         const [wallet, game] = await Promise.all([base.getBalance(m.w.publicKey, "confirmed").then(BigInt), gameBalance(m.w)]);
-        const riding = [...m.riding.values()].reduce((a, b) => a + b, 0n);
+        const riding = await ridingOnChain(m);
         holdings.push({ id: m.w.publicKey.toBase58(), wallet, game, riding });
       } catch (e: any) {
         log("crowd_error", { where: "balance", member: short(m.w), message: `${e?.message ?? e}`.slice(0, 160) });
