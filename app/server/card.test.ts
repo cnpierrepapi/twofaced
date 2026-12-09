@@ -37,6 +37,8 @@ test('every card kind draws a 1200x630 PNG small enough for WhatsApp', async () 
     bluff: roundCard(crown(), A, {})!, caught: roundCard(crown(), C, {})!, honest: roundCard(honest, C, {})!,
     race: roundCard(race, A, {})!, profile: profileCard(store.dataset(), C, {})!,
     handle: roundCard(crown(), C, { [A]: 'averyveryverylonghandle_x' })!,
+    // a long-time player: big counts must fit their columns (the first live card overlapped at 213/362, 9 Dec)
+    heavy: { ...profileCard(store.dataset(), C, {})!, name: '@sixteenchars_xy', rounds: 99999, honest: 61234, bluffsWon: 38765, reads: { k: 12345, n: 23456 }, pnl: -1234.5678 },
   }
   assert.equal(cards.race.kind, 'bluff')
   for (const [k, c] of Object.entries(cards)) {

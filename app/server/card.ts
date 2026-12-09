@@ -115,16 +115,25 @@ function roundLayout(c: RoundCard): Node {
 }
 
 function profileLayout(c: ProfileCard): Node {
-  const stat = (n: string, label: string, color: string) => box({ flexDirection: 'column', minWidth: 150 },
-    text({ fontFamily: ANTON, fontSize: 76, lineHeight: 1.05, color }, n),
-    text({ fontFamily: MONO, fontWeight: 700, fontSize: 18, letterSpacing: 2, color: C.dim }, label))
+  // three fixed columns; the big figure shrinks to fit its column (real players have hundreds of rounds), and rates show
+  // as a percentage with the exact count under it
+  const COL = 176
+  const pct = (k: number, n: number) => `${Math.round((k / Math.max(1, n)) * 100)}%`
+  const figures = [pct(c.honest, c.rounds), String(c.bluffsWon), c.reads ? pct(c.reads.k, c.reads.n) : '']
+  // Anton widths in em: digits about 0.5, the % sign about 0.85; one size for all three so they read as a row
+  const ems = (s: string) => [...s].reduce((a, ch) => a + (ch === '%' ? 0.85 : 0.5), 0)
+  const size = Math.max(28, Math.min(84, ...figures.filter(Boolean).map((s) => Math.floor((COL - 12) / ems(s)))))
+  const stat = (n: string, label: string, count: string | null, color: string) => box({ flexDirection: 'column', width: COL },
+    text({ fontFamily: ANTON, fontSize: size, lineHeight: 1.05, color }, n),
+    text({ fontFamily: MONO, fontWeight: 700, fontSize: 18, letterSpacing: 2, color: C.dim }, label),
+    count ? text({ fontFamily: MONO, fontWeight: 700, fontSize: 16, letterSpacing: 1, color: C.dim, marginTop: 4, opacity: 0.8 }, count) : null)
   const left = box({ flexDirection: 'column', gap: 6, width: 600 },
     kicker('TRACK RECORD', C.gold),
     box({ height: 22 }),
-    box({ gap: 36 },
-      stat(`${c.honest}/${c.rounds}`, 'HONEST', C.honest),
-      stat(String(c.bluffsWon), c.bluffsWon === 1 ? 'BLUFF WON' : 'BLUFFS WON', c.bluffsWon > 0 ? C.down : C.dim),
-      c.reads ? stat(`${c.reads.k}/${c.reads.n}`, 'READS RIGHT', C.up) : null))
+    box({ gap: 24, alignItems: 'flex-start' },
+      stat(pct(c.honest, c.rounds), 'HONEST', `${c.honest} OF ${c.rounds}`, C.honest),
+      stat(String(c.bluffsWon), c.bluffsWon === 1 ? 'BLUFF WON' : 'BLUFFS WON', null, c.bluffsWon > 0 ? C.down : C.dim),
+      c.reads ? stat(pct(c.reads.k, c.reads.n), 'READS RIGHT', `${c.reads.k} OF ${c.reads.n}`, C.up) : null))
   const rank = c.rank ? text({ fontFamily: MONO, fontWeight: 700, fontSize: 22, letterSpacing: 2, color: '#0b0b0f', background: C.gold, padding: '6px 12px', marginTop: 14 }, `#${c.rank.place} ${c.rank.board.toUpperCase()}`) : null
   const pnl = amount(c.pnl, c.currency, { signed: true })
   return frame(c, `${c.rounds} round${c.rounds === 1 ? '' : 's'}`, left, who(c, pnl, c.pnl >= 0 ? C.up : C.down, 'all time', rank))
