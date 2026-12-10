@@ -169,3 +169,25 @@ test('links: the share link carries the player, the card image is versioned by t
   assert.notEqual(profileCardImage(pc), profileCardImage(profileCard(data(crown(), crown({ round: 41 })), A, {})!))
   assert.equal(xIntent('Hi & bye', 'https://app.twofaced.fun/p/x'), 'https://x.com/intent/post?text=Hi%20%26%20bye&url=https%3A%2F%2Fapp.twofaced.fun%2Fp%2Fx')
 })
+
+// His rule 10 Dec: a round card only when the player is UP on the round altogether (payout - stake > 0, where the
+// payout already counts the right side, their call-outs and other people's call-outs on them). His real round, Crown
+// 10 Dec 14:40 UTC (slot 8 round 117): bet 0.01 on HOLDS, FALLS won, called Merry Quail HONEST rightly and took
+// 0.003355807, so -0.006644193 on the round. It showed a "called it right" card; it must show none.
+test('a right call-out in a round you lost overall: no card', () => {
+  const v = crown({ players: [p(A, 2, 2, 0.0019, 0.002810863), p(D, 2, 1, 0.01, 0.003355807, [{ target: 0, saysLie: false }], [true], [0.003355807])] })
+  assert.equal(roundCard(v, D, {}), null)
+})
+
+test('a right call-out in a round you came out ahead on: the caught card, with the net', () => {
+  const v = crown({ players: [p(A, 2, 2, 0.0019, 0.0005), p(D, 2, 1, 0.001, 0.0018, [{ target: 0, saysLie: false }], [true], [0.0018])] })
+  const c = roundCard(v, D, {})!
+  assert.equal(c.kind, 'caught')
+  assert.ok(c.net > 0)
+  assert.equal(c.net, 0.0008)
+})
+
+test('exactly even on the round: no card', () => {
+  const v = crown({ players: [p(A, 2, 2, 0.002, 0.001), p(D, 2, 1, 0.001, 0.001, [{ target: 0, saysLie: false }], [true], [0.001])] })
+  assert.equal(roundCard(v, D, {}), null)
+})

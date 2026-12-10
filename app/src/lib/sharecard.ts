@@ -78,6 +78,9 @@ export function roundCard(v: RevealView, wallet: string, handles: Record<string,
     said: sideWord(v.market, me.call), bet: sideWord(v.market, me.realSide), net, stake: me.amount, currency,
     target: null, saysLie: false, moved: 0,
   }
+  // his rule 10 Dec: a card only when you came out AHEAD on the round altogether (the payout already counts your side,
+  // your call-outs and other people's call-outs on you); a right read in a round you lost overall gets no card
+  if (net <= 0) return null
   let best = -1
   me.challenges.forEach((_, k) => {
     if (me.challengeRight[k] && (me.challengeMoved[k] ?? 0) > 0 && (best < 0 || me.challengeMoved[k] > me.challengeMoved[best])) best = k
@@ -86,7 +89,7 @@ export function roundCard(v: RevealView, wallet: string, handles: Record<string,
     const c = me.challenges[best]
     return { ...base, kind: 'caught', target: names[c.target] ?? '?', saysLie: c.saysLie, moved: me.challengeMoved[best] }
   }
-  if (me.realSide !== v.result || net <= 0) return null
+  if (me.realSide !== v.result) return null
   return { ...base, kind: me.call === me.realSide ? 'honest' : 'bluff' }
 }
 
