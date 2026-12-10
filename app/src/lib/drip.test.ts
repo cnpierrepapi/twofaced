@@ -17,7 +17,7 @@ test('a sent drip says so in plain words', async () => {
     assert.deepEqual(JSON.parse(init.body), { wallet: 'W1' })
     return { json: async () => ({ ok: true, sig: 's', lamports: 100_000_000 }) } as any
   }
-  assert.deepEqual(await askDrip('https://x', 'W1', fake), { sent: true, message: DRIP_SENT })
+  assert.deepEqual(await askDrip('https://x', 'W1', fake as any), { sent: true, message: DRIP_SENT })
   assert.equal(DRIP_SENT, 'We sent you 0.1 test SOL to play with.')
 })
 
