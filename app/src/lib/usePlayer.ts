@@ -11,6 +11,7 @@ import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction } f
 import { useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { DELEGATION_PROGRAM_ID, EPHEMERAL_SPL_TOKEN_PROGRAM_ID, deriveEphemeralAta, deriveShuttleEphemeralAta, getAuthToken } from '@magicblock-labs/ephemeral-rollups-sdk'
 import nacl from 'tweetnacl'
+import { ADDS_PAUSED_NOTE, addsPaused } from './addpause'
 import { ENDPOINTS, betPda, decodeBet, profilePda, type Network } from './game'
 import { CURRENCIES, MINTS, type Currency } from './currency'
 import {
@@ -62,6 +63,7 @@ const TOKEN_KEY = (w: string, net: Network) => `tf-tee-${net}-${w}`
 /** Plain-language errors (no codes, no blame). */
 function plain(e: any): string {
   const m = `${e?.message ?? e}`
+  if (/ADDS_PAUSED/.test(m)) return ADDS_PAUSED_NOTE
   if (/User rejected|rejected the request|declined/i.test(m)) return 'You closed the wallet window. Nothing was sent.'
   if (/insufficient|0x1\b|Attempt to debit/i.test(m)) return 'Not enough in the wallet for that, plus the network fee.'
   if (/BettingClosed|6006/.test(m)) return 'Betting just closed for this round.'
@@ -290,6 +292,7 @@ export function usePlayer(network: Network) {
   // key moves it into the game: the first add hands the game account to the rollup (no shuttle fee); every later add
   // uses the shuttle (0.003 SOL), and only once the rollup has the game account, so the shuttle can't arrive first and park.
   const deposit = (c: Currency, text: string) => run(`add ${c}`, async () => {
+    if (addsPaused(network)) throw new Error('ADDS_PAUSED')
     const { w, k } = need()
     const amount = toUnits(text, c)
     if (!amount || amount <= 0n) throw new Error('bad amount')

@@ -12,6 +12,8 @@ import { aliasFor } from './lib/names'
 import { toUnits } from './lib/tx'
 import { isMobileBrowser, walletBrowseLinks } from './lib/mobilewallet'
 import type { Player } from './lib/usePlayer'
+import type { Network } from './lib/game'
+import { ADDS_PAUSED_NOTE, addsPaused } from './lib/addpause'
 
 export function Status({ p }: { p: Player }) {
   const b = p.busy
@@ -87,11 +89,13 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
           <button className="mp-go" disabled={working} onClick={() => void p.recover(x)}>Send it back to my wallet</button>
         </div>
       ))}
-      <form className="mp-row" onSubmit={(e) => { e.preventDefault(); void p.deposit(cur, inText) }}>
-        <label><span className="k">Add {cur}</span><input inputMode="decimal" placeholder={cur === 'SOL' ? '0.05' : '10'} value={inText} onChange={(e) => setIn(e.target.value)} /></label>
-        <button className="mp-go" disabled={working || !inText}>Add</button>
-      </form>
-      {addCost && <p className="why">{addCost}</p>}
+      {addsPaused(network as Network) ? <p className="mp-paused" role="note">{ADDS_PAUSED_NOTE}</p> : <>
+        <form className="mp-row" onSubmit={(e) => { e.preventDefault(); void p.deposit(cur, inText) }}>
+          <label><span className="k">Add {cur}</span><input inputMode="decimal" placeholder={cur === 'SOL' ? '0.05' : '10'} value={inText} onChange={(e) => setIn(e.target.value)} /></label>
+          <button className="mp-go" disabled={working || !inText}>Add</button>
+        </form>
+        {addCost && <p className="why">{addCost}</p>}
+      </>}
       <form className="mp-row" onSubmit={(e) => { e.preventDefault(); void p.withdraw(cur, outText, false) }}>
         <label><span className="k">Take out</span><input inputMode="decimal" placeholder="amount" value={outText} onChange={(e) => setOut(e.target.value)} /></label>
         <button className="mp-go ghost" disabled={working || !outText || !m.onRollup}>Take out</button>

@@ -67,6 +67,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .mp-parked { border: 1px solid var(--gold); border-radius: 2px; padding: 10px 12px; margin: 4px 0 10px; display: flex; flex-direction: column; gap: 8px; }
 .mp-parked p { margin: 0; font-size: 13px; line-height: 1.4; }
 .mp-parked .mp-go { align-self: flex-start; }
+.mp-paused { border: 1px solid var(--gold); border-radius: 2px; padding: 10px 12px; margin: 4px 0 10px; font-size: 13px; line-height: 1.4; }
 .mp-key { border-left: 3px solid var(--up); background: var(--panel2); border-radius: 2px; padding: 9px 12px; margin: 12px 0 4px; display: flex; flex-direction: column; gap: 8px; }
 .mp-key > p:first-child { margin: 0; font-size: 13px; line-height: 1.4; }
 .mp-key .mp-go { align-self: flex-start; }
