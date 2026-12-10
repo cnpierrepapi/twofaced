@@ -122,13 +122,13 @@ fn t36_one_bad_reader_pays_everyone_they_misread_by_bet_size() {
 }
 
 #[test]
-fn t37_a_claimant_with_no_profit_takes_nothing_but_still_scores_the_read() {
-    // A lost (profit 0) and calls B's UP a LIE: right, but matched profit caps A at 0.
+fn t37_a_claimant_whose_bet_lost_still_takes_the_whole_profit_on_a_right_read() {
+    // A lost (profit 0) and calls B's UP a LIE: right. No cap since 10 Dec: A takes all of B's 9.7.
     let ch = [(0, 1, true)];
     let (mut g, ps) = play(&base_plans(), &ch, LINE - 1);
     let pool = g.pool();
-    assert_eq!((pool.challenge_right[0][0], pool.challenge_moved[0][0]), (1, 0));
-    assert_eq!(&pool.final_payout[..4], &[0, 19_700_000, 19_700_000, 0]);
+    assert_eq!((pool.challenge_right[0][0], pool.challenge_moved[0][0]), (1, 9_700_000));
+    assert_eq!(&pool.final_payout[..4], &[9_700_000, 10_000_000, 19_700_000, 0]);
     g.pay_all();
     let a = g.profile(&ps[0].pubkey());
     assert_eq!((a.reads, a.right_reads), (1, 1));

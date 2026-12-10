@@ -18,7 +18,7 @@
 >
 > We've reported it with the full evidence ([magicblock-validator#2035](https://github.com/magicblock-labs/magicblock-validator/issues/2035)) and we're in contact with MagicBlock to get it fixed. No real player got caught. We found it with our own test wallets and paused adding on mainnet the same morning.
 >
-> The exact same flow works on devnet today. Same program, same markets, same CoinGecko settlement. So until MagicBlock ships the fix, the tables live there.
+> The exact same flow works on devnet today. Same markets, same CoinGecko settlement, same program plus one rule we shipped there on 10 Dec: call-outs now take the whole profit (mainnet gets it when it reopens). So until MagicBlock ships the fix, the tables live there.
 >
 > To play: switch your wallet to devnet (Phantom: Settings, Developer Settings, Testnet Mode), grab free SOL at [faucet.solana.com](https://faucet.solana.com), then open [app.twofaced.fun](https://app.twofaced.fun) and press Add.
 
@@ -65,7 +65,7 @@ Read someone right and you take a cut of their winnings. Read them wrong and the
 A few details that matter:
 
 - if several people read the same player right, they split that player's profit by the size of their own bets
-- right now nobody takes more than they won themselves that round. That limit is coming off: everyone with a claim will split the whole profit by bet size, even if their own bet lost (it's on the [roadmap](https://twofaced.fun/roadmap))
+- your own bet doesn't cap what you take. Lose your bet, read someone right, and you still split their whole profit by bet size. That's live on devnet since 10 Dec; mainnet still caps each share at what you made yourself until it reopens
 - call-outs are public the second you make them, and they close when the round closes
 
 ## Reading is a skill, so we measure it

@@ -181,10 +181,19 @@ fn reading_someone_true_correctly_also_pays() {
 }
 
 #[test]
-fn a_loser_risks_nothing_so_wins_nothing_but_the_read_still_counts() {
-    // C (lost, profit 0) reads B's bluff right: the share is capped at C's own profit, 0.
+fn a_loser_who_reads_right_still_takes_the_whole_profit() {
+    // C (lost, profit 0) reads B's bluff right: no cap any more, C takes all of B's 97.
     let s = settle(&two_winners(true), &[ch(2, 1, true)], Outcome::Down, FEE).unwrap();
-    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 0 }]);
+    assert_eq!(s.challenges, vec![ChallengeResult { right: true, moved: 97 }]);
+    assert_eq!(finals(&s), vec![197, 100, 97]);
+    assert_conserved(&s);
+}
+
+#[test]
+fn a_loser_who_reads_wrong_pays_nothing_because_they_have_no_profit() {
+    // C (lost, profit 0) calls honest A a liar: A is owed C's profit, which is 0.
+    let s = settle(&two_winners(false), &[ch(2, 0, true)], Outcome::Down, FEE).unwrap();
+    assert_eq!(s.challenges, vec![ChallengeResult { right: false, moved: 0 }]);
     assert_eq!(finals(&s), vec![197, 197, 0]);
     assert_conserved(&s);
 }
@@ -211,15 +220,15 @@ fn profits_round(amounts: &[u64], profits: &[u64], honest: &[bool]) -> (Vec<BetI
 }
 
 #[test]
-fn plan_example_several_right_readers_split_by_bet_size_with_caps() {
+fn plan_example_several_right_readers_split_the_whole_profit_by_bet_size() {
     // PLAN.md section 3: B (index 0) bluffed and profited 40. A (bet 30, profit 25) and
-    // C (bet 10, profit 9) both called LIE. By bet size A gets 75% = 30 → capped at 25,
-    // C gets 25% = 10 → capped at 9. B keeps the 6 held back.
+    // C (bet 10, profit 9) both called LIE. By bet size A gets 75% = 30 and C 25% = 10,
+    // more than either made themselves (no cap since 10 Dec). B keeps nothing.
     let (bets, profits) = profits_round(&[50, 30, 10], &[40, 25, 9], &[false, true, true]);
     let r = resolve_challenges(&bets, &profits, &[ch(1, 0, true), ch(2, 0, true)]).unwrap();
-    assert_eq!(r.challenge_in, vec![0, 25, 9]);
-    assert_eq!(r.challenge_out, vec![34, 0, 0]);
-    assert_eq!(r.results, vec![ChallengeResult { right: true, moved: 25 }, ChallengeResult { right: true, moved: 9 }]);
+    assert_eq!(r.challenge_in, vec![0, 30, 10]);
+    assert_eq!(r.challenge_out, vec![40, 0, 0]);
+    assert_eq!(r.results, vec![ChallengeResult { right: true, moved: 30 }, ChallengeResult { right: true, moved: 10 }]);
 }
 
 #[test]

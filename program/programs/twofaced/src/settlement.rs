@@ -11,8 +11,9 @@
 //! 2. Profit = payout - amount (0 if the bet lost, or the round is void).
 //! 3. Challenges move profit only, worked out from the step-2 profits before anything moves:
 //!    whoever read a player right, and whoever that player read wrong, share that player's
-//!    profit in proportion to their bet sizes. Each share is capped at the claimant's own
-//!    profit (matched profit); anything the caps or rounding hold back stays with the owner.
+//!    whole profit in proportion to their bet sizes, even if their own bet lost (his call; the
+//!    old cap at the claimant's own profit came off 10 Dec). Rounding dust stays with the owner,
+//!    so nobody can lose more than their own profit.
 //! 4. Rounding dust from step 1 goes to the treasury.
 //!
 //! Invariant: sum(final payouts) + fee + dust == pot.
@@ -188,8 +189,8 @@ pub fn resolve_challenges(
         } else {
             profit * bets[claimant].amount as u128 / total
         };
-        // matched profit: you can only take as much as your own profit put at risk
-        let moved = to_u64(share.min(profits[claimant] as u128))?;
+        // the whole profit is up for grabs, split by bet size; the claimant's own result doesn't cap it
+        let moved = to_u64(share)?;
         challenge_in[claimant] = challenge_in[claimant]
             .checked_add(moved)
             .ok_or(SettleError::Overflow)?;

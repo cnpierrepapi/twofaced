@@ -68,7 +68,7 @@ function Share({ label = 'Copy link' }: { label?: string }) {
 
 /** Where someone's real skill probably sits: the range against the bar (0). */
 function RangeBar({ edge, label }: { edge: Edge; label: string }) {
-  const lim = 0.5
+  const lim = 0.2 // ranges here are a few points wide; at +-50% they were specks
   const x = (v: number) => `${((Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim)) * 100}%`
   const good = edge.lo > 0
   return (
@@ -103,7 +103,7 @@ function Loading({ error }: { error: string | null }) {
 type BoardData = Boards & { window: Win; floors: { rounds: number; reads: number; readAt: number }; handles: Record<string, string> }
 type Tab = 'readers' | 'pokerFaces' | 'bluffers' | 'bettors'
 const TABS: { id: Tab; label: string; blurb: string }[] = [
-  { id: 'readers', label: 'Readers', blurb: 'Call-outs that beat the bar. Ranked by the low end of the range, so a lucky streak can\'t top a long record.' },
+  { id: 'readers', label: 'Readers', blurb: 'Everyone with enough call-outs, scored against the bar. Below zero means worse than always giving the common answer. Ranked by the bottom of each range, so a lucky streak can\'t top a long record.' },
   { id: 'pokerFaces', label: 'Poker faces', blurb: 'People the table keeps reading wrong.' },
   { id: 'bluffers', label: 'Bluffers', blurb: 'Said one side, bet the other, and won anyway.' },
   { id: 'bettors', label: 'Bettors', blurb: 'Money made on the rounds themselves. Call-outs not counted.' },
@@ -165,6 +165,14 @@ export function BoardPage({ network }: { network: string }) {
   )
 }
 
+/** Column names over each list, so nobody has to hover to learn what a number is. */
+const HEADS: Record<Tab, string[]> = {
+  readers: ['Call-outs right', 'vs the bar', 'Likely range', 'Rating'],
+  pokerFaces: ['Readers fooled', 'vs the bar', 'Likely range', 'Rating'],
+  bluffers: ['Bluffs', 'Bluffs won', 'From call-outs'],
+  bettors: ['Rounds', 'Profit', 'Staked'],
+}
+
 function BoardList({ tab, b, cur }: { tab: Tab; b: BoardData; cur: Currency }) {
   const rows = b[tab] as (PlayerStats & { rating?: number })[]
   if (!rows.length) {
@@ -178,8 +186,12 @@ function BoardList({ tab, b, cur }: { tab: Tab; b: BoardData; cur: Currency }) {
   }
   return (
     <ol className="sp-list">
+      <li className={`sp-head mono ${tab}`} aria-hidden>
+        <span /><span /><span>Player</span>
+        {HEADS[tab].map((h) => <span key={h}>{h}</span>)}
+      </li>
       {rows.map((p, i) => (
-        <li key={p.wallet}>
+        <li key={p.wallet} className={tab}>
           <span className="rank mono">{i + 1}</span>
           <Mask wallet={p.wallet} size={30} />
           <Link to={{ page: 'player', wallet: p.wallet }} className="sp-who">{nameOf(p.wallet, b.handles)}</Link>
@@ -197,11 +209,11 @@ function BoardList({ tab, b, cur }: { tab: Tab; b: BoardData; cur: Currency }) {
           </>}
           {tab === 'bluffers' && <>
             <span className="fact mono">bluffed {p.bluffs} of {p.rounds}</span>
-            <b className="big mono">{p.bluffsWon} won</b>
+            <b className="big mono">{p.bluffsWon} <small>won</small></b>
             <span className={`fact mono ${p.pnl.face >= 0 ? 'up' : 'down'}`} title="Money from people calling them out">{signed(p.pnl.face, cur)} from call-outs</span>
           </>}
           {tab === 'bettors' && <>
-            <span className="fact mono">{p.rounds} rounds</span>
+            <span className="fact mono">{p.rounds} {p.rounds === 1 ? 'round' : 'rounds'}</span>
             <b className={`big mono ${p.pnl.betting >= 0 ? 'up' : 'down'}`}>{signed(p.pnl.betting, cur)}</b>
             <span className="fact mono dim">staked {amount(p.volume, cur, { short: true })}</span>
           </>}

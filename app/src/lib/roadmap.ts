@@ -12,7 +12,7 @@ export const ROADMAP: RoadmapItem[] = [
   {
     title: 'Call-outs take the whole profit',
     when: 'next',
-    body: "Right now a call-out can't take more than you won yourself that round. That limit is going. Everyone who reads a player right splits that player's whole profit by bet size, even if their own bet lost. Same the other way: misread people and they split your whole profit.",
+    body: "Live on devnet since 10 Dec. Your own bet no longer caps a call-out: everyone who reads a player right splits that player's whole profit by bet size, even if their own bet lost. Same the other way: misread people and they split your whole profit. Mainnet gets it when it reopens.",
   },
   {
     title: 'Upgrades off the deploy key',
