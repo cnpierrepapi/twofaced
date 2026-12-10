@@ -26,6 +26,7 @@ import { alertFor, notifierFromEnv, watchSite } from './alerts.ts'
 import { HistoryStore } from './history.ts'
 import { StatsApi } from './statsapi.ts'
 import { injectMeta, metaFor, robotsTxt, sitemapXml } from './og.ts'
+import { ASSETLINKS_PATH, assetLinksJson } from './assetlinks.ts'
 import { CardService } from './card.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
@@ -240,6 +241,7 @@ http.createServer(guard((req, res) => {
       .catch((e) => { console.error(`card failed: ${`${e?.message ?? e}`.slice(0, 160)}`); if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain' }); res.end('card failed') })
     return
   }
+  if (url.pathname === ASSETLINKS_PATH) return send(req, res, 200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }, assetLinksJson())
   if (url.pathname === '/robots.txt') return send(req, res, 200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' }, robotsTxt(String(req.headers.host ?? '')))
   if (url.pathname === '/sitemap.xml') return send(req, res, 200, { 'content-type': 'application/xml', 'cache-control': 'public, max-age=900' }, sitemapXml(String(req.headers.host ?? ''), history))
   if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok') }
