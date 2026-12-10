@@ -12,6 +12,7 @@ import { BetPanel } from './BetPanel'
 import type { Player } from './lib/usePlayer'
 import { lastPlayedReveal, runningLabel } from './lib/tablecards'
 import { lockOf, roundName } from './lib/roundname'
+import { CG_ATTRIBUTION } from './lib/attribution'
 
 const pctUp = (up: number, down: number) => (up + down > 0 ? (up / (up + down)) * 100 : 50)
 const cadence = (m: MarketInfo) => (m.betting >= 3600 ? 'every hour' : `every ${m.betting / 60} min`)
@@ -46,6 +47,11 @@ function Bar({ up, down, cur, m }: { up: number; down: number; cur: Currency; m:
       {total > 0 && <><span className="bar-l mono">▲ {amount(up, cur, { short: true })}</span><span className="bar-r mono">{amount(down, cur, { short: true })} ▼</span></>}
     </div>
   )
+}
+
+/** The CoinGecko credit, right by the data it covers (their attribution guide). */
+export function CgCredit() {
+  return <p className="cg-credit">{CG_ATTRIBUTION.lead}<a href={CG_ATTRIBUTION.url} target="_blank" rel="noopener">{CG_ATTRIBUTION.link}</a></p>
 }
 
 /** "check it": the saved CoinGecko snapshots behind a round's numbers. */
@@ -246,6 +252,7 @@ export function Market({ m, state, now, me, cur, player }: { m: MarketInfo; stat
         <span className="every mono">{cadence(m)}</span>
       </div>
       <p className="question">{m.question}</p>
+      <CgCredit />
       {open.length ? open.map((r) => <Betting key={r.slotId} r={r} m={m} state={state} me={me} now={now} player={player} />) : <p className="quiet">Next round opens soon.</p>}
       {closing.length > 0 && <div className="runs">{closing.map((r) => <Closing key={r.slotId} r={r} me={me} />)}</div>}
       {last && <Reveal v={last} state={state} />}

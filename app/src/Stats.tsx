@@ -9,7 +9,7 @@ import { clock, short } from './lib/format'
 import { settledText, sideWord, voidText } from './lib/markets'
 import { liveSeats, type HistoryRow } from './lib/profile'
 import type { Player } from './lib/usePlayer'
-import { ProofLinks } from './Market'
+import { CgCredit, ProofLinks } from './Market'
 import { amount, currenciesFor, type Currency } from './lib/currency'
 import { useCurrency } from './lib/useCurrency'
 import type { Baseline, Boards, Edge, MarketStats, PlayerStats, Rate, Rating } from './lib/stats'
@@ -470,6 +470,7 @@ function RoundBody({ v, gap, handles, me }: { v: RevealView; gap: number; handle
           <p className="sp-kicker">{m.name} · {cur} · the {roundName(lockOf(v.market, v.settledAt))} · settled {when.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</p>
           <h2>{roundHeadline(v)}</h2>
           <p className="sp-settled">{v.result === 1 || v.result === 2 ? settledText(v.market, v.facts, {}) : voidText(v.facts, v.players.length)} <ProofLinks market={v.market} facts={v.facts} /></p>
+          <CgCredit />
           <p className="sp-sub mono">{v.players.length} players · {bluffs} bluffing · pot {amount(v.realUp + v.realDown, cur, { short: true })}</p>
         </div>
         <div className="sp-gap">

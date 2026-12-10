@@ -3,6 +3,7 @@ import { MARKETS, sideWord } from './lib/markets'
 import { RESULT } from './lib/consts'
 import { roundName } from './lib/roundname'
 import { Link } from './Link'
+import { CgCredit } from './Market'
 import type { Currency } from './lib/currency'
 import type { LiveState } from './lib/game'
 
@@ -44,6 +45,7 @@ export function MarketHistory({ market, cur, state }: { market: number; cur: Cur
         <h3>History</h3>
         {rows && <span className="mono dim">{rows.length} rounds · {rows.filter((r) => r.players === 0).length} with no bets</span>}
       </header>
+      <CgCredit />
       {failed && !rows && <p className="quiet">Couldn't load the history. It retries when the next round comes in.</p>}
       {!rows && !failed && <p className="quiet">Loading the rounds…</p>}
       {rows && rows.length === 0 && <p className="quiet">No rounds yet.</p>}
