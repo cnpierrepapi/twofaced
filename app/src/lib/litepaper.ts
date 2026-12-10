@@ -33,7 +33,7 @@ export const LITEPAPER: { title: string; kicker: string; lede: string[]; section
       body: [
         'A call-out is a side bet on a person, paid from profit only.',
         "LIAR means you think their money sits on the other side of their call. HONEST means the same side. Read them right and you take a cut of their winnings. Read them wrong and they take a cut of yours. Stakes never move.",
-        "When several people read the same player right, they split that player's whole profit by the size of their own bets. Your own result doesn't come into it. Lose your bet, read the table right, and you still get paid. (Mainnet still caps each share at what you made yourself that round. That cap goes when mainnet reopens.)",
+        "When several people read the same player right, they split that player's whole profit by the size of their own bets. Your own result doesn't come into it. Lose your bet, read the table right, and you still get paid.",
         'An example. B calls OVER, really bets UNDER, UNDER wins, and B makes 0.40 SOL. A (bet 0.30) and C (bet 0.10) both called B a liar. Split by bet size, A gets 0.30 and C gets 0.10, and B keeps nothing. Same answer if A\'s own bet lost.',
       ],
     },

@@ -3,24 +3,25 @@
 </p>
 
 <p align="center">
-  <a href="#mainnet-is-paused"><img src="https://img.shields.io/badge/mainnet_deposits-paused-ffcc4d?style=flat-square&labelColor=08080b" alt="Mainnet deposits paused"></a>
-  <a href="https://app.twofaced.fun"><img src="https://img.shields.io/badge/play_now-Solana_devnet-c6ff3d?style=flat-square&labelColor=08080b" alt="Play now on Solana devnet"></a>
+  <a href="#back-on-mainnet"><img src="https://img.shields.io/badge/mainnet-back_live-c6ff3d?style=flat-square&labelColor=08080b" alt="Back live on mainnet"></a>
+  <a href="https://app.twofaced.fun"><img src="https://img.shields.io/badge/play_now-Solana_mainnet-c6ff3d?style=flat-square&labelColor=08080b" alt="Play now on Solana mainnet"></a>
   <a href="https://twofaced.fun/litepaper"><img src="https://img.shields.io/badge/read-the_litepaper-ff3d8b?style=flat-square&labelColor=08080b" alt="Litepaper"></a>
   <a href="https://x.com/twofaced_fun"><img src="https://img.shields.io/badge/X-@twofaced__fun-f2f0ea?style=flat-square&labelColor=08080b&logo=x&logoColor=f2f0ea" alt="@twofaced_fun on X"></a>
 </p>
 
+<a id="back-on-mainnet"></a>
 <a id="mainnet-is-paused"></a>
 
-> [!WARNING]
-> **Judges, read this first: mainnet deposits are paused, and [app.twofaced.fun](https://app.twofaced.fun) is running on devnet so you can play for free.**
+> [!NOTE]
+> **We're back on mainnet.** [app.twofaced.fun](https://app.twofaced.fun) runs on Solana mainnet again and adding money works.
 >
-> On 9 Dec Solana cut the rent every new account has to hold, roughly in half. MagicBlock's mainnet TEE, the private rollup our tables run on, still checks the old amount. So every account made since the 9th gets turned away at the door. A new player's first deposit lands on Solana and never shows up in the game. Their engine says it straight out: `InsufficientFundsForRent`. Accounts made before the 9th still play fine, which is why the mainnet crowd keeps betting.
+> What happened: on 9 Dec Solana cut the rent every new account has to hold, roughly in half. MagicBlock's mainnet TEE, the private rollup our tables run on, reads the rent once when it starts and kept checking the old amount. So every account made after the 9th got turned away at the door with `InsufficientFundsForRent`. A new player's first deposit would land on Solana and never show up in the game. We caught it with our own test wallets, paused adds that morning and ran the tables on devnet for the day. No real player got caught.
 >
-> We've reported it with the full evidence ([magicblock-validator#2035](https://github.com/magicblock-labs/magicblock-validator/issues/2035)) and we're in contact with MagicBlock to get it fixed. No real player got caught. We found it with our own test wallets and paused adding on mainnet the same morning.
+> The TEE reads the new rent now. Before reopening we checked the accounts that were stuck. They load. And the 0.005 SOL one of our crowd wallets had stuck halfway landed in its seat.
 >
-> The exact same flow works on devnet today. Same markets, same CoinGecko settlement, same program plus one rule we shipped there on 10 Dec: call-outs now take the whole profit (mainnet gets it when it reopens). So until MagicBlock ships the fix, the tables live there.
+> The bug itself is still open ([magicblock-validator#2035](https://github.com/magicblock-labs/magicblock-validator/issues/2035)) since the TEE still only reads rent at start-up, and Solana has two more rent cuts coming. If adds stall again we pause the same way and say so here.
 >
-> To play: switch your wallet to devnet (Phantom: Settings, Developer Settings, Testnet Mode), grab free SOL at [faucet.solana.com](https://faucet.solana.com), then open [app.twofaced.fun](https://app.twofaced.fun) and press Add.
+> One rule changed while we were away: call-outs take the whole profit now, on mainnet too.
 
 # TWO FACED
 
@@ -30,7 +31,7 @@ TWO FACED is a prediction market where lying is allowed. Every bet has two halve
 
 So you get to do two things. Call the market. And read the people around you.
 
-Live beta: [twofaced.fun](https://twofaced.fun) (the town) and [app.twofaced.fun](https://app.twofaced.fun) (the tables), on devnet while mainnet deposits are paused ([why](#mainnet-is-paused)). Also: [litepaper](https://twofaced.fun/litepaper), [roadmap](https://twofaced.fun/roadmap), [@twofaced_fun](https://x.com/twofaced_fun).
+Live beta: [twofaced.fun](https://twofaced.fun) (the town) and [app.twofaced.fun](https://app.twofaced.fun) (the tables), on Solana mainnet. We spent 10 Dec on devnet while mainnet adds were stuck ([what happened](#back-on-mainnet)). Also: [litepaper](https://twofaced.fun/litepaper), [roadmap](https://twofaced.fun/roadmap), [@twofaced_fun](https://x.com/twofaced_fun).
 
 ![The tables on app.twofaced.fun: Crown, Births next 15 min and the Category race, each with its countdown, the calls so far and the last result](docs/tables.png)
 
@@ -65,7 +66,7 @@ Read someone right and you take a cut of their winnings. Read them wrong and the
 A few details that matter:
 
 - if several people read the same player right, they split that player's profit by the size of their own bets
-- your own bet doesn't cap what you take. Lose your bet, read someone right, and you still split their whole profit by bet size. That's live on devnet since 10 Dec; mainnet still caps each share at what you made yourself until it reopens
+- your own bet doesn't cap what you take. Lose your bet, read someone right, and you still split their whole profit by bet size. Live since 10 Dec
 - call-outs are public the second you make them, and they close when the round closes
 
 ## Reading is a skill, so we measure it
