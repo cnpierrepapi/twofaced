@@ -11,6 +11,8 @@ import { PROGRAM_ID, coder, decodeBet, decodeReveal, decodeRound, poolPda, slotP
 const KEY = (n: number) => new PublicKey(Buffer.alloc(32, n))
 const ZERO = new PublicKey(Buffer.alloc(32))
 const NATIVE = new PublicKey('So11111111111111111111111111111111111111112')
+const TEST_USDC = new PublicKey('HtpQsMBC48XspTJkHMMwrhieCmXVK7Q1sEm1oG5Rz2rk')
+const SKR = new PublicKey('SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3')
 const hash = (n: number) => Array.from({ length: 32 }, () => n)
 
 function slot(o: Record<string, unknown> = {}) {
@@ -63,8 +65,12 @@ test('a Crown table decodes: pool named at lock, close top 3, fingerprints (empt
 })
 
 test('an OVER/UNDER table decodes its line and count; no pool named means null', async () => {
-  const r = decodeRound(20, await enc('RoundSlot', slot({ slot_id: 20, market: 0, subject: ZERO, close_top: [ZERO, ZERO, ZERO], close_top_count: 0, line: 2346n, close_a: 2512n, mint: KEY(5) })))
+  const r = decodeRound(20, await enc('RoundSlot', slot({ slot_id: 20, market: 0, subject: ZERO, close_top: [ZERO, ZERO, ZERO], close_top_count: 0, line: 2346n, close_a: 2512n, mint: TEST_USDC })))
   assert.equal(r.currency, 'USDC')
+  // an SKR table (set 2, mainnet) decodes as SKR
+  assert.equal(decodeRound(40, await enc('RoundSlot', slot({ slot_id: 40, mint: SKR }))).currency, 'SKR')
+  // a mint the game doesn't know is a mistake, not quietly USDC
+  await assert.rejects(async () => decodeRound(20, await enc('RoundSlot', slot({ slot_id: 20, mint: KEY(5) }))), /unknown stake mint/)
   assert.equal(r.facts.line, 2346)
   assert.equal(r.facts.closeA, 2512)
   assert.equal(r.facts.subject, null)

@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useWallet } from '@solana/wallet-adapter-react'
 import { WalletReadyState } from '@solana/wallet-adapter-base'
 import { useWalletModal } from '@solana/wallet-adapter-react-ui'
-import { amount, type Currency } from './lib/currency'
+import { DECIMALS, amount, type Currency } from './lib/currency'
 import { Link } from './Link'
 import { aliasFor } from './lib/names'
 import { toUnits } from './lib/tx'
@@ -53,11 +53,12 @@ function costLine(p: Player, cur: Currency, text: string, adding: boolean): stri
 
 /** The play key: who it is, what it holds on Solana, and one button to send all of that home. */
 function PlayKey({ p, working }: { p: Player; working: boolean }) {
-  const usdc = p.money.USDC.held
-  const worth = p.keyLamports > p.txFeeLamports || usdc > 0n
+  // tokens the play key holds on Solana (USDC on devnet, SKR on mainnet), each in its own unit
+  const tokens = (['USDC', 'SKR'] as const).filter((c) => p.money[c].held > 0n)
+  const worth = p.keyLamports > p.txFeeLamports || tokens.length > 0
   return (
     <div className="mp-key">
-      <p>Your play key signs your bets, so no wallet popups. On Solana it holds <b className="mono">{sol(p.keyLamports)}</b>{usdc > 0n && <> and <b className="mono">{amount(Number(usdc) / 1e6, 'USDC')}</b></>}.</p>
+      <p>Your play key signs your bets, so no wallet popups. On Solana it holds <b className="mono">{sol(p.keyLamports)}</b>{tokens.map((c) => <span key={c}> and <b className="mono">{amount(Number(p.money[c].held) / 10 ** DECIMALS[c], c)}</b></span>)}.</p>
       {worth && <button className="mp-go ghost" disabled={working} onClick={() => void p.sendHome()}>Send it all to my wallet</button>}
       <p className="why">The key lives in this tab only. Signing in again brings it back. Anyone with it could spend your game money, so only sign in on app.twofaced.fun.</p>
     </div>
@@ -91,7 +92,7 @@ function MoneyPanel({ p, cur, network, onClose }: { p: Player; cur: Currency; ne
       ))}
       {addsPaused(network as Network) ? <p className="mp-paused" role="note">{ADDS_PAUSED_NOTE}</p> : <>
         <form className="mp-row" onSubmit={(e) => { e.preventDefault(); void p.deposit(cur, inText) }}>
-          <label><span className="k">Add {cur}</span><input inputMode="decimal" placeholder={cur === 'SOL' ? '0.05' : '10'} value={inText} onChange={(e) => setIn(e.target.value)} /></label>
+          <label><span className="k">Add {cur}</span><input inputMode="decimal" placeholder={cur === 'SOL' ? '0.05' : cur === 'SKR' ? '100' : '10'} value={inText} onChange={(e) => setIn(e.target.value)} /></label>
           <button className="mp-go" disabled={working || !inText}>Add</button>
         </form>
         {addCost && <p className="why">{addCost}</p>}

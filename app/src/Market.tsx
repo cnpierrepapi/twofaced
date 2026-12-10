@@ -49,9 +49,10 @@ function Bar({ up, down, cur, m }: { up: number; down: number; cur: Currency; m:
   )
 }
 
-/** The CoinGecko credit, right by the data it covers (their attribution guide). */
-export function CgCredit() {
-  return <p className="cg-credit">{CG_ATTRIBUTION.lead}<a href={CG_ATTRIBUTION.url} target="_blank" rel="noopener">{CG_ATTRIBUTION.link}</a></p>
+/** The CoinGecko credit, right by the data it covers (their attribution guide). `inline` for use inside a line of text. */
+export function CgCredit({ inline = false }: { inline?: boolean } = {}) {
+  const body = <>{CG_ATTRIBUTION.lead}<a href={CG_ATTRIBUTION.url} target="_blank" rel="noopener">{CG_ATTRIBUTION.link}</a></>
+  return inline ? <span className="cg-credit">{body}</span> : <p className="cg-credit">{body}</p>
 }
 
 /** "check it": the saved CoinGecko snapshots behind a round's numbers. */

@@ -120,7 +120,7 @@ export function BoardPage({ network }: { network: string }) {
   const [{ tab, win }, setSel] = useState(readSearch)
   const select = (next: { tab: Tab; win: Win }) => {
     setSel(next)
-    window.history.replaceState(null, '', `${window.location.pathname}?tab=${next.tab}&w=${next.win}${cur === 'USDC' ? '&c=usdc' : ''}`)
+    window.history.replaceState(null, '', `${window.location.pathname}?tab=${next.tab}&w=${next.win}${cur !== 'SOL' ? `&c=${cur.toLowerCase()}` : ''}`)
   }
   const curOptions = currenciesFor(network)
   const [cur, setCur] = useCurrency(curOptions)

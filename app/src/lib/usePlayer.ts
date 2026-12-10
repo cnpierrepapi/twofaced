@@ -14,7 +14,7 @@ import nacl from 'tweetnacl'
 import { ADDS_PAUSED_NOTE, addsPaused } from './addpause'
 import { askDrip, wantsDrip } from './drip'
 import { ENDPOINTS, betPda, decodeBet, profilePda, type Network } from './game'
-import { CURRENCIES, MINTS, type Currency } from './currency'
+import { DECIMALS, currenciesFor, mintOf, type Currency } from './currency'
 import {
   SHUTTLE_FEE_LAMPORTS, SHUTTLE_META_SIZE, challengeIx, depositPlan, joinIxs, newShuttleId, parseShuttleMeta, placeBetIxs,
   recoverPlan, shuttleAddPlan, shuttleOutPlan, shuttleRecord, toUnits, tokenAccount,
@@ -94,13 +94,16 @@ export function usePlayer(network: Network) {
   const { connection: base } = useConnection()
   const [tee, setTee] = useState<Connection | null>(null)
   const [key, setKey] = useState<Keypair | null>(null)
-  const [st, setSt] = useState<PlayerState>({ address: null, wallet: null, signedIn: false, joined: null, sol: null, keyLamports: 0n, money: { SOL: empty, USDC: empty }, parked: [], busy: { kind: 'idle' } })
+  const [st, setSt] = useState<PlayerState>({ address: null, wallet: null, signedIn: false, joined: null, sol: null, keyLamports: 0n, money: { SOL: empty, USDC: empty, SKR: empty }, parked: [], busy: { kind: 'idle' } })
   const busy = (b: Busy) => setSt((s) => ({ ...s, busy: b }))
   // the "it's in" dialog after a bet or a call-out lands (his pick 7 Dec night)
   const [justLanded, setJustLanded] = useState<Landed | null>(null)
   const wallet = publicKey?.toBase58() ?? null
   const address = key?.publicKey.toBase58() ?? null
-  const mint = (c: Currency) => new PublicKey(MINTS[network][c])
+  /** The currencies this network runs (mainnet SOL + SKR, devnet SOL + test-USDC): balances, parked money and sweeps
+   * look at these only. */
+  const cs = currenciesFor(network)
+  const mint = (c: Currency) => new PublicKey(mintOf(network, c))
 
   /** The play key signs in to the private rollup itself (a local signature, no wallet popup). Tokens last 30 days. */
   const teeFor = useCallback(async (k: Keypair) => {
@@ -150,7 +153,7 @@ export function usePlayer(network: Network) {
       commitment: 'confirmed', filters: [{ dataSize: SHUTTLE_META_SIZE }, { memcmp: { offset: 0, bytes: owner.toBase58() } }],
     }))
     if (!metas.length) { firstSeen.current.clear(); needScan.current = false; return [] }
-    const pairs = metas.flatMap((m) => CURRENCIES.map((c) => ({ m, c, rec: shuttleRecord(m.pubkey, mint(c)) })))
+    const pairs = metas.flatMap((m) => cs.map((c) => ({ m, c, rec: shuttleRecord(m.pubkey, mint(c)) })))
     const recs = await retry(() => base.getMultipleAccountsInfo(pairs.map((x) => x.rec), 'confirmed'))
     const now = Date.now(), out: Parked[] = []
     needScan.current = false
@@ -163,7 +166,7 @@ export function usePlayer(network: Network) {
       const since = firstSeen.current.get(id) ?? now
       firstSeen.current.set(id, since)
       if (now - since < PARKED_AFTER_MS) { needScan.current = true; return }
-      out.push({ meta: id, payer: parseShuttleMeta(m.account.data).payer.toBase58(), currency: c, units, amount: Number(units) / (c === 'SOL' ? 1e9 : 1e6), since })
+      out.push({ meta: id, payer: parseShuttleMeta(m.account.data).payer.toBase58(), currency: c, units, amount: Number(units) / 10 ** DECIMALS[c], since })
     })
     return out
   }, [base, network])
@@ -174,14 +177,14 @@ export function usePlayer(network: Network) {
     if (!publicKey) return
     try {
       const k = key?.publicKey
-      const addrs = [publicKey, ...CURRENCIES.map((c) => tokenAccount(publicKey, mint(c)))]
-      if (k) addrs.push(k, profilePda(k), ...CURRENCIES.flatMap((c) => [tokenAccount(k, mint(c)), deriveEphemeralAta(k, mint(c))[0]]))
+      const addrs = [publicKey, ...cs.map((c) => tokenAccount(publicKey, mint(c)))]
+      if (k) addrs.push(k, profilePda(k), ...cs.flatMap((c) => [tokenAccount(k, mint(c)), deriveEphemeralAta(k, mint(c))[0]]))
       const all = await retry(() => base.getMultipleAccountsInfo(addrs, 'confirmed'))
       const sol = all[0]?.lamports ?? 0
-      const money = { SOL: { ...empty }, USDC: { ...empty } } as Record<Currency, Money>
-      const n = CURRENCIES.length
-      for (const [i, c] of CURRENCIES.entries()) {
-        const d = c === 'SOL' ? 1e9 : 1e6
+      const money = { SOL: { ...empty }, USDC: { ...empty }, SKR: { ...empty } } as Record<Currency, Money>
+      const n = cs.length
+      for (const [i, c] of cs.entries()) {
+        const d = 10 ** DECIMALS[c]
         const w = all[1 + i]
         money[c].wallet = c === 'SOL' ? sol / 1e9 : w && w.data.length >= 72 ? Number(w.data.readBigUInt64LE(64)) / d : 0
         if (!k) continue
@@ -214,7 +217,7 @@ export function usePlayer(network: Network) {
   useEffect(() => { refreshRef.current = refresh })
   const signedIn = !!tee && !!key
   useEffect(() => {
-    if (!connected) { setSt((s) => ({ ...s, address: null, wallet: null, signedIn: false, joined: null, sol: null, keyLamports: 0n, money: { SOL: empty, USDC: empty }, parked: [] })); return }
+    if (!connected) { setSt((s) => ({ ...s, address: null, wallet: null, signedIn: false, joined: null, sol: null, keyLamports: 0n, money: { SOL: empty, USDC: empty, SKR: empty }, parked: [] })); return }
     void refreshRef.current()
     const id = window.setInterval(() => void refreshRef.current(), 20_000)
     return () => window.clearInterval(id)
@@ -356,7 +359,7 @@ export function usePlayer(network: Network) {
   /** Everything the play key holds on Solana goes to the wallet (it ends at 0; signed by the play key, no popup). */
   const sendHome = () => run('send it all to your wallet', async () => {
     const { w, k } = need()
-    const tokens = CURRENCIES.filter((c) => st.money[c].keyAccount).map((c) => ({ mint: mint(c), units: st.money[c].held }))
+    const tokens = cs.filter((c) => st.money[c].keyAccount).map((c) => ({ mint: mint(c), units: st.money[c].held }))
     const ixs = sweepPlan({ playKey: k.publicKey, wallet: w, lamports: await lamportsOf(k.publicKey), tokens })
     if (!ixs.length) return busy({ kind: 'done', what: 'nothing to send', link: '' })
     await send(base, ixs, 'send it all to your wallet', false, true, k)

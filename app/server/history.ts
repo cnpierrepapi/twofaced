@@ -129,7 +129,7 @@ export function fromKeeperEvent(ev: any): RevealView | null {
     voidReason: result === 3 ? VOID_WORDS[ev.voidReason] ?? 1 : 0,
   }
   return {
-    slotId: ev.slotId, market: ev.market, currency: ev.currency === 'SOL' ? 'SOL' : 'USDC', round: ev.round, result, facts,
+    slotId: ev.slotId, market: ev.market, currency: ev.currency === 'SOL' || ev.currency === 'SKR' ? ev.currency : 'USDC', round: ev.round, result, facts,
     visibleUp: d.visibleUp, visibleDown: d.visibleDown, realUp: d.realUp, realDown: d.realDown, fee: ev.fee, settledAt: ev.ts,
     players: d.seats.map((s: any) => ({
       wallet: s.wallet, call: s.call, paid: false, realSide: s.realSide, amount: s.amount, payout: s.payout, profit: s.payout - s.amount,

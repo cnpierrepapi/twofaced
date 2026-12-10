@@ -57,6 +57,17 @@ test('bad parts are dropped, good parts kept', () => {
   assert.deepEqual(noRounds.births!.rounds, [{ market: 0, lockTs: 1, end: 2, soFar: 3 }])
 })
 
+test('SKR price (his SKR tables, 10 Dec): passed through when well formed, a falling price keeps its minus sign', () => {
+  const m = parseKeeperMarkets({ ...LIVE, prices: { SKR: { usd: 0.00829412, change24h: -3.2, at: 1796632700 } } }, new PoolNames())!
+  assert.deepEqual(m.prices, { SKR: { usd: 0.00829412, change24h: -3.2, at: 1796632700 } })
+  assert.deepEqual(parseKeeperMarkets({ ...LIVE, prices: { SKR: { usd: 0.008, change24h: null, at: 1 } } }, new PoolNames())!.prices, { SKR: { usd: 0.008, change24h: null, at: 1 } })
+  // no prices, or a broken one: none (never a made-up number); unknown tokens are ignored
+  assert.deepEqual(parseKeeperMarkets(LIVE, new PoolNames())!.prices, {})
+  for (const bad of [{ SKR: { usd: 0 } }, { SKR: { usd: -1, at: 1 } }, { SKR: { usd: '0.008', at: 1 } }, { SKR: 'x' }, 'x', { DOGE: { usd: 1, at: 1 } }]) {
+    assert.deepEqual(parseKeeperMarkets({ ...LIVE, prices: bad }, new PoolNames())!.prices, {}, JSON.stringify(bad))
+  }
+})
+
 test('proof paths: only /proof/<market or batch>/<64 hex>.json.gz', () => {
   const h = 'ab'.repeat(32)
   for (const k of ['births_1h', 'club_100', 'crown', 'births_15m', 'race', 'batch']) assert.equal(proofPath(`/proof/${k}/${h}.json.gz`), `/proof/${k}/${h}.json.gz`)

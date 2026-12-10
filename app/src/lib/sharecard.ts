@@ -96,8 +96,10 @@ export function roundCard(v: RevealView, wallet: string, handles: Record<string,
 export function profileCard(d: Dataset, wallet: string, handles: Record<string, string>): ProfileCard | null {
   const skill = playerStats(d).players[wallet]
   if (!skill || skill.rounds === 0) return null
-  const sol = d.bets.filter((b) => b.wallet === wallet && b.currency === 'SOL').length
-  const currency: Currency = sol * 2 >= skill.rounds ? 'SOL' : 'USDC'
+  // the card's money line is in the currency the player bets in most (SOL wins a tie: the main currency)
+  const mine = d.bets.filter((b) => b.wallet === wallet)
+  const count = (c: Currency) => mine.filter((b) => (b.currency ?? 'USDC') === c).length
+  const currency: Currency = (['SOL', 'SKR', 'USDC'] as const).reduce((best, c) => (count(c) > count(best) ? c : best), 'SOL' as Currency)
   const money = forCurrency(d, currency)
   const pnl = playerStats(money).players[wallet]?.pnl ?? { total: 0, betting: 0 }
   // skill boards from every round, money boards from this currency (same split as the stats API)

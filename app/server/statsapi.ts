@@ -1,11 +1,11 @@
 // The public stats API over the history store (tests in statsapi.test.ts).
-//   GET /api/stats/leaderboard?window=24h|7d|all&currency=SOL|USDC   readers, poker faces, bluffers, bettors + baseline
+//   GET /api/stats/leaderboard?window=24h|7d|all&currency=SOL|USDC|SKR   readers, poker faces, bluffers, bettors + baseline
 //   GET /api/stats/player/<wallet>?window=...&currency=...            one player's numbers, ratings and recent rounds
 //   Reading skill counts every round; money (bettors, bluffers, P&L) is one currency at a time (default SOL).
 //   GET /api/stats/round/<slot>/<round>               one round's full reveal
 //   GET /api/stats/markets?window=...                 honesty, bluff gap, calls vs money, honesty by hour
 //   GET /api/export/{rounds,bets,challenges}.{csv,json}?since=<unix seconds>
-//   GET /api/stats/history/<market>?currency=SOL|USDC  one market's rounds, newest first (up to 300)
+//   GET /api/stats/history/<market>?currency=SOL|USDC|SKR  one market's rounds, newest first (up to 300)
 // Results are cached for 30 s, and cleared whenever a new round comes in.
 import { historyRow } from '../src/lib/profile.ts'
 import { FLOORS, forCurrency, inWindow, leaderboards, marketStats, playerStats, ratings, type Dataset, type Rating } from '../src/lib/stats.ts'
@@ -65,7 +65,7 @@ export class StatsApi {
 
   private currency(url: URL): Currency | null {
     const c = (url.searchParams.get('currency') ?? 'SOL').toUpperCase()
-    return c === 'SOL' || c === 'USDC' ? c : null
+    return c === 'SOL' || c === 'USDC' || c === 'SKR' ? c : null
   }
 
   private route(url: URL): Reply {
@@ -73,7 +73,7 @@ export class StatsApi {
     if (parts[1] === 'export') return this.export(parts[2] ?? '', url)
     const what = parts[2]
     const currency = this.currency(url)
-    if (!currency) return err(400, 'currency must be SOL or USDC')
+    if (!currency) return err(400, 'currency must be SOL, USDC or SKR')
     if (what === 'leaderboard') {
       const w = this.windowed(url)
       if (!w) return err(400, 'window must be 24h, 7d or all')

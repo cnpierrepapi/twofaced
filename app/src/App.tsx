@@ -10,11 +10,11 @@ import { MarketHistory } from './MarketHistory'
 import { BROWSER_RPC, MARKETS, type LiveState, type Network } from './lib/game'
 import { MARKET_ORDER } from './lib/markets'
 import { useLive } from './lib/useLive'
-import { Market, RevealBand } from './Market'
+import { CgCredit, Market, RevealBand } from './Market'
 import { Help } from './Help'
 import { Link, useRoute } from './Link'
 import { BoardPage, PlayerPage, RoundPage } from './Stats'
-import { currenciesFor } from './lib/currency'
+import { currenciesFor, priceLine } from './lib/currency'
 import { useCurrency } from './lib/useCurrency'
 import { usePlayer } from './lib/usePlayer'
 import { Status, WalletBar } from './WalletBar'
@@ -91,10 +91,13 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
       {(onTables || single) && (
         <div className="curbar">
           <span className="curbar-k">Play in</span>
-          <div className="curseg" role="radiogroup" aria-label="Which tables: staked in SOL or USDC">
+          <div className="curseg" role="radiogroup" aria-label={`Which tables: staked in ${curOptions.join(' or ')}`}>
             {curOptions.map((c) => <button key={c} role="radio" aria-checked={cur === c} className={cur === c ? 'on' : ''} onClick={() => setCur(c)}>{c}</button>)}
           </div>
-          <span className="curbar-note">{cur === 'SOL' ? (curOptions.length === 1 ? 'Bet SOL, win SOL. USDC tables are on the roadmap.' : 'Bet SOL, win SOL.') : state?.network === 'mainnet' ? 'Bet USDC, win USDC.' : 'Bet test-USDC, win test-USDC. Play money.'}</span>
+          <span className="curbar-note">{cur === 'USDC' && state?.network !== 'mainnet' ? 'Bet test-USDC, win test-USDC. Play money.' : `Bet ${cur}, win ${cur}.`}
+            {/* SKR tables: its live price, so an SKR bet has a dollar meaning; no price shown rather than an old one */}
+            {cur === 'SKR' && state?.markets?.prices?.SKR && <> {priceLine('SKR', state.markets.prices.SKR)}. <CgCredit inline /></>}
+          </span>
         </div>
       )}
       {(onTables || single) && player.signedIn && player.busy.kind !== 'idle' && <div className="txbar"><Status p={player} /></div>}

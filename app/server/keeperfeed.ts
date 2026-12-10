@@ -46,7 +46,12 @@ export function parseKeeperMarkets(json: unknown, names: PoolNames): MarketsLive
   for (const t of crown?.champions ?? []) if (t.name) names.add(t.address, t.name)
   const r = json.race
   const race = obj(r) && num(r.a) && num(r.b) && r.a > 0 && r.b > 0 ? { a: r.a, b: r.b } : null
-  return { at: json.at, births, crown, race, names: names.all() }
+  // the SKR price next to the SKR tables (display only); change24h may be negative
+  const p = obj(json.prices) ? json.prices.SKR : null
+  const prices: MarketsLive['prices'] = obj(p) && num(p.usd) && p.usd > 0 && num(p.at)
+    ? { SKR: { usd: p.usd, change24h: typeof p.change24h === 'number' && Number.isFinite(p.change24h) ? p.change24h : null, at: p.at } }
+    : {}
+  return { at: json.at, births, crown, race, prices, names: names.all() }
 }
 
 const PROOF_DIRS = new Set([...MARKETS.map((m) => m.key), 'batch'])

@@ -87,6 +87,8 @@ export interface MarketsLive {
   /** top = live trending; champions = each open Crown round's champion, named when the round opened */
   crown: { top: { address: string; name: string }[]; champions?: { lockTs: number; address: string; name: string }[] } | null
   race: { a: number; b: number } | null
+  /** stake-token prices for display (SKR on mainnet, CoinGecko /simple/price via the keeper); empty when none */
+  prices?: { SKR?: { usd: number; change24h: number | null; at: number } }
   /** pool names seen so far, by address (a Crown pool keeps its name after it leaves the top 3) */
   names: Record<string, string>
 }

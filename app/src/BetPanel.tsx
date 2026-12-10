@@ -4,7 +4,9 @@ import { betFlow, type BetDraft } from './lib/betflow'
 import { amount, type Currency } from './lib/currency'
 import type { Player } from './lib/usePlayer'
 
-const CHIPS: Record<Currency, number[]> = { USDC: [5, 10, 25, 100], SOL: [0.01, 0.05, 0.1, 0.5] }
+const CHIPS: Record<Currency, number[]> = { USDC: [5, 10, 25, 100], SOL: [0.01, 0.05, 0.1, 0.5], SKR: [10, 25, 50, 100] }
+/** The unit shown in the "other amount" box, and its name for screen readers. */
+const UNIT: Record<Currency, { mark: string; spoken: string }> = { USDC: { mark: '$', spoken: 'dollars' }, SOL: { mark: 'SOL', spoken: 'SOL' }, SKR: { mark: 'SKR', spoken: 'SKR' } }
 const LockIcon = () => (
   <svg width="10" height="11" viewBox="0 0 10 11" aria-hidden><rect x="1" y="5" width="8" height="6" rx="1" fill="currentColor" /><path d="M3 5V3.5a2 2 0 0 1 4 0V5" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>
 )
@@ -63,7 +65,7 @@ export function BetPanel({ player, bettingOpen, limits, currency, sides, onClose
             {chips.filter((c) => c <= limits.max).map((c) => (
               <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => { setD({ ...d, amount: c }); setText(String(c)) }}>{amount(c, currency, { short: true })}</button>
             ))}
-            <label className="custom"><span>{currency === 'USDC' ? '$' : 'SOL'}</span><input inputMode="decimal" aria-label={`Amount in ${currency === 'USDC' ? 'dollars' : 'SOL'}`} placeholder="other" value={d.amount != null && !chips.includes(d.amount) ? text : ''}
+            <label className="custom"><span>{UNIT[currency].mark}</span><input inputMode="decimal" aria-label={`Amount in ${UNIT[currency].spoken}`} placeholder="other" value={d.amount != null && !chips.includes(d.amount) ? text : ''}
               onChange={(e) => { setText(e.target.value); setD({ ...d, amount: e.target.value === '' ? null : Number(e.target.value) }) }} /></label>
           </div>
         )}

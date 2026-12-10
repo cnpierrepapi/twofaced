@@ -1,11 +1,12 @@
-// TWO FACED game setup: config + all 40 round tables, each created, handed to the private rollup and given its
-// private pool permission. Tables 0-19 = SOL tables (wrapped SOL), 20-39 = USDC tables (test-USDC on devnet); the five
-// CoinGecko markets x 4 in each set (7 Dec). Bet limits per table: 1 base unit minimum, no maximum (his call 5 Dec).
+// TWO FACED game setup: config + the network's round tables, each created, handed to the private rollup and given its
+// private pool permission. Sets (lanes.ts): 0 = SOL tables 0-19, 1 = USDC tables 20-39 (test-USDC, devnet only),
+// 2 = SKR tables 40-59 (mainnet only, his call 10 Dec); the five CoinGecko markets x 4 in each set. Each table's mint
+// comes from lanes.ts mintOfSet. Bet limits per table: 1 base unit minimum, no maximum (his call 5 Dec).
 // Re-runnable: every step skips what already exists.
 //
 //   NETWORK=devnet npx tsx src/setup.ts            (default: devnet)
-//   ONLY_SLOTS=40 NETWORK=devnet npx tsx src/setup.ts   just these tables (e.g. 40: a test-only table outside the
-//                                                    keeper's 0-39, for the privacy checks; set 2 = USDC)
+//   ONLY_SLOTS=40 NETWORK=devnet npx tsx src/setup.ts   just these tables (devnet 40: the test-only table for the
+//                                                    privacy checks, outside the keeper's 0-39; made with test-USDC)
 //
 // Keys: admin = the deployer (WSL solana config, the program's upgrade authority). The game's keeper and
 // treasury keys live in C:\Users\user\secrets\twofaced\<network>\ (created on first run, never printed).
@@ -35,11 +36,12 @@ import {
   base, er, send, ix, computeLimit, loadKey, keyIn, sleep, exists, ownerOf, readConfig, laneName, laneOf, setOf,
   u16, u64, configPda, slotPda, poolPda, poolPermission, ata, slotEata, marketOfSlot,
 } from "./chain.js";
+import { ACTIVE_SETS, mintOfSet, setCurrency } from "./keeper/lanes.js";
 
-// Mainnet (7 Dec, his calls): the 20 SOL tables only (USDC tables are on the roadmap); the treasury is his Phantom
-// account FbUm.. (no key on this machine), so its rollup account is made by his own signature, not here; keeper key is
-// new for mainnet (secrets/twofaced/mainnet/keeper.json). Admin stays the deployer (upgrade authority too, for now).
-const MAINNET_TREASURY = new PublicKey("FbUmSPv142PNNiQMR1MfN2PokDs1JcC92e17WwjFnLEL");
+// Mainnet: SOL tables since 7 Dec, SKR tables since 10 Dec (his calls; USDC is on the roadmap). The fee address
+// (treasury) moved to the crowd bank on 9 Dec (crowd/set-treasury.ts), so mainnet reads it from the live config, and
+// this script never moves money on mainnet: no top-ups, no treasury deposits (the treasury's rollup account per token
+// is made by crowd/skr-setup.ts, which he runs). Admin stays the deployer (upgrade authority too, for now).
 const FEE_BPS = 300;
 const MIN_BET = 1n; // the lowest possible bet, both currencies (his call 5 Dec)
 const MAX_BET = 18_446_744_073_709_551_615n; // no maximum
@@ -54,7 +56,8 @@ const OUT = path.join(HERE, "..", `${NETWORK}.json`);
 const admin = loadKey(DEPLOYER_KEY);
 const keeper = keyIn(SECRETS, "keeper");
 const treasuryKey = NETWORK === "mainnet" ? null : keyIn(SECRETS, "treasury");
-const treasury = { publicKey: treasuryKey?.publicKey ?? MAINNET_TREASURY };
+/** Devnet: our own treasury key. Mainnet: whatever the live config says (set in main before anything runs). */
+const treasury = { publicKey: treasuryKey?.publicKey ?? PublicKey.default };
 
 // ------------------------------------------------------------------ ledger
 
@@ -71,15 +74,18 @@ async function ledger(step: string) {
 // ------------------------------------------------------------------ steps
 
 async function fund() {
-  // mainnet: the keeper pays the proof memo every 10 min (~0.0007 SOL a day); the treasury needs ~0.006 for its rollup account
+  // mainnet: the keeper pays the proof memo every 10 min (~0.0007 SOL a day). On mainnet this only reports a shortfall
+  // (he tops up himself); on devnet it tops up from the deployer.
   const targets: [string, PublicKey, number][] = NETWORK === "mainnet"
-    ? [["keeper", keeper.publicKey, 0.05], ["treasury", treasury.publicKey, 0.01]]
+    ? [["keeper", keeper.publicKey, 0.02]]
     : [["keeper", keeper.publicKey, 0.02], ["treasury", treasury.publicKey, 0.03]];
   const ixs: TransactionInstruction[] = [];
-  for (const [, k, sol] of targets) {
+  for (const [name, k, sol] of targets) {
     const have = await base.getBalance(k);
     const want = Math.round(sol * LAMPORTS_PER_SOL);
-    if (have < want) ixs.push(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: k, lamports: want - have }));
+    if (have >= want) continue;
+    if (NETWORK === "mainnet") console.log(`  ${name} holds ${have} lamports, under ${want}: top it up yourself`);
+    else ixs.push(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: k, lamports: want - have }));
   }
   if (ixs.length) await send(base, ixs, [admin], "fund keeper + treasury");
 }
@@ -175,20 +181,27 @@ async function main() {
   console.log(`network ${NETWORK}  program ${PROGRAM_ID.toBase58()}  admin ${admin.publicKey.toBase58()}`);
   console.log(`keeper ${keeper.publicKey.toBase58()}  treasury ${treasury.publicKey.toBase58()}`);
   if (!(await exists(base, PROGRAM_ID))) throw new Error("program not deployed on this network");
-  const usdc = NETWORK === "mainnet" ? new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v") : new PublicKey(fs.readFileSync(MINT_FILE, "utf8").trim());
-  // 7 Dec: set 0 = SOL tables (0-19), set 1 = USDC tables (20-39; test-USDC on devnet)
-  const mintOf = (slotId: number) => (setOf(slotId) === 0 ? NATIVE_MINT : usdc);
-  console.log(NETWORK === "mainnet" ? `wrapped SOL tables ${SLOT_IDS[0]}-${SLOT_IDS[SLOT_IDS.length - 1]} (${SLOT_IDS.length})` : `wrapped SOL (tables 0-19), test-USDC mint ${usdc.toBase58()} (tables 20-39)`);
+  if (NETWORK === "mainnet") {
+    const cfg = await readConfig(base);
+    if (!cfg) throw new Error("no config on mainnet: the first mainnet setup was 7 Dec, stop and look");
+    treasury.publicKey = cfg.treasury;
+  }
+  // devnet's test table 40 (privacy checks) is made with test-USDC although set 2 is SKR on mainnet
+  const usdc = new PublicKey(NETWORK === "mainnet" ? mintOfSet(NETWORK, 1) : fs.readFileSync(MINT_FILE, "utf8").trim());
+  const mintOf = (slotId: number) => (NETWORK !== "mainnet" && setOf(slotId) >= 1 ? usdc : new PublicKey(mintOfSet(NETWORK, setOf(slotId))));
+  for (const set of ACTIVE_SETS) console.log(`  set ${set}: ${setCurrency(set)} tables ${set * 20}-${set * 20 + 19}, mint ${mintOf(set * 20).toBase58()}`);
   fs.appendFileSync(LEDGER, `--- setup ${new Date().toISOString()} network=${NETWORK} program=${PROGRAM_ID.toBase58()}\n`);
 
   await ledger("start");
   await fund();
   await ledger("after funding keeper + treasury");
   if (NETWORK === "mainnet") {
-    // made by his Phantom signature (treasury page); the tables don't need it, the first round close does
-    const [eata] = deriveEphemeralAta(treasury.publicKey, NATIVE_MINT);
-    const ready = (await ownerOf(base, eata))?.equals(DELEGATION_PROGRAM_ID);
-    console.log(`  treasury SOL account on the rollup: ${ready ? "ready" : "NOT YET (his signature needed before the keeper starts)"}`);
+    // the tables don't need the treasury's rollup accounts; each set's first round close does (crowd/skr-setup.ts for SKR)
+    for (const set of ACTIVE_SETS) {
+      const [eata] = deriveEphemeralAta(treasury.publicKey, mintOf(set * 20));
+      const ready = (await ownerOf(base, eata))?.equals(DELEGATION_PROGRAM_ID);
+      console.log(`  treasury ${setCurrency(set)} account on the rollup: ${ready ? "ready" : "NOT YET (needed before the keeper runs this set)"}`);
+    }
   } else {
     await treasuryOnRollup(usdc);
     await treasuryOnRollup(NATIVE_MINT);
@@ -211,6 +224,7 @@ async function main() {
     config: configPda.toBase58(),
     usdcMint: usdc.toBase58(),
     solMint: NATIVE_MINT.toBase58(),
+    mints: Object.fromEntries(ACTIVE_SETS.map((set) => [setCurrency(set), mintOf(set * 20).toBase58()])),
     keeper: keeper.publicKey.toBase58(),
     treasury: treasury.publicKey.toBase58(),
     teeValidator: TEE_VALIDATOR.toBase58(),

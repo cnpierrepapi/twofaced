@@ -23,11 +23,12 @@ import {
   LANES, MARKETS, NETWORK, PROGRAM_ID, TxError, ata, base, betPda, computeLimit, configPda, currencyOf, er, i64, ix,
   keyFromEnvOr, laneName, loadKey, poolPda, poolPermission, profilePda, readConfig, send, sleep, slotPda, u8, units,
 } from "../chain.js";
-import { DRAIN_LANES, marketOfLane } from "./lanes.js";
+import { ACTIVE_SETS, DRAIN_LANES, marketOfLane, setCurrency } from "./lanes.js";
 import { Action, LOCK_WINDOW, Memory, SETTLE_WINDOW, classifyError, clockFor, decideMarket, noteDone } from "./decide.js";
 import { CgClient, cgKeyFromEnv } from "../cg/client.js";
 import { BIRTHS_QUERY, PAGE_CONCURRENCY, censusWindow } from "../cg/census.js";
 import { megafilterPages, readBirths, readClub, readCrown, readRace, setSnapshotClock } from "../cg/fetch.js";
+import { readPrices, type PricedToken, type TokenPrice } from "../cg/prices.js";
 import { HistoryStore } from "../cg/history.js";
 import { lineLabel } from "../cg/line.js";
 import { CG_MARKETS } from "../cg/markets.js";
@@ -434,11 +435,14 @@ async function watchLoop() {
  * minutes (CoinGecko budget: ~13K calls/day all in). Display only: rounds settle on their own sealed reads. */
 const LIVE_EVERY_MS = 120_000;
 const RACE_LIVE_EVERY_S = 300;
+/** SKR's price next to the SKR tables (display only): read on the live pass (every ~2 min) while SKR tables run. */
+const PRICE_EVERY_S = 60;
+const PRICED: PricedToken[] = ACTIVE_SETS.map(setCurrency).filter((c): c is PricedToken => c === "SKR");
 const rolling = new RollingBirths(megafilterPages(cg, BIRTHS_QUERY));
-const live: { birthsAt: number | null; crown: any; race: any } = { birthsAt: null, crown: null, race: null };
+const live: { birthsAt: number | null; crown: any; race: any; prices: Partial<Record<PricedToken, TokenPrice>> } = { birthsAt: null, crown: null, race: null, prices: {} };
 
 async function liveLoop() {
-  let raceAt = 0;
+  let raceAt = 0, priceAt = 0;
   for (;;) {
     const now = nowSec();
     try { await rolling.poll(now); live.birthsAt = now; } catch (e: any) { emitOnce(`live:births:${Math.floor(now / 600)}`, "cg_error", { where: "live births", message: `${e?.message ?? e}`.slice(0, 160) }); }
@@ -449,6 +453,11 @@ async function liveLoop() {
     if (now - raceAt >= RACE_LIVE_EVERY_S) {
       try { const r = await readRace(cg); live.race = { at: now, a: r.a, b: r.b }; raceAt = now; }
       catch (e: any) { emitOnce(`live:race:${Math.floor(now / 600)}`, "cg_error", { where: "live race", message: `${e?.message ?? e}`.slice(0, 160) }); }
+    }
+    if (PRICED.length && now - priceAt >= PRICE_EVERY_S) {
+      // a failed read keeps nothing stale for long: a price older than 10 minutes is dropped from /markets
+      try { live.prices = { ...live.prices, ...(await readPrices(cg, PRICED, now)) }; priceAt = now; }
+      catch (e: any) { emitOnce(`live:prices:${Math.floor(now / 600)}`, "cg_error", { where: "live prices", message: `${e?.message ?? e}`.slice(0, 160) }); }
     }
     await sleep(LIVE_EVERY_MS);
   }
@@ -478,6 +487,8 @@ function liveView() {
       }),
     },
     race: live.race,
+    // stake-token prices for display (SKR on mainnet), from CoinGecko /simple/price; none older than 10 minutes
+    prices: Object.fromEntries(Object.entries(live.prices).filter(([, p]) => p && now - p.at <= 600)),
     proof: { snapshots: "/proof/<market>/<sha256>.json.gz (sha256 of the gunzipped bytes)", memo: "a Solana memo every 10 min: twofaced proof <sha256 of the batch file /proof/batch/...>" },
   };
 }

@@ -1,4 +1,5 @@
-// Which tables you're looking at: SOL (the main currency, his call 5 Dec) or USDC. Kept in the link (?c=usdc) so a
+// Which tables you're looking at: SOL (the main currency, his call 5 Dec), SKR (mainnet) or USDC (devnet). Kept in the
+// link (?c=skr / ?c=usdc) so a
 // shared link opens on the same tables, and remembered on this device. Every page follows the same choice.
 import { useEffect, useState } from 'react'
 import { CURRENCIES, parseCurrency, type Currency } from './currency'
@@ -34,5 +35,5 @@ export function useCurrency(options: Currency[] = CURRENCIES): [Currency, (c: Cu
   return [c, set]
 }
 
-/** The SOL | USDC switch. */
-export const CURRENCY_LABEL: Record<Currency, string> = { SOL: 'SOL', USDC: 'USDC' }
+/** The currency switch (SOL | SKR on mainnet, SOL | USDC on devnet). */
+export const CURRENCY_LABEL: Record<Currency, string> = { SOL: 'SOL', USDC: 'USDC', SKR: 'SKR' }
