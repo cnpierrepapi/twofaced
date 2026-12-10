@@ -2,6 +2,7 @@
 //   GET /api/live   server-sent events: the whole public state once, then each second only what changed (feed.ts)
 //   GET /api/state  the same state as plain JSON
 //   POST /api/handle  claim a handle: { wallet, handle, issued, signature } (signed message, see handles.ts)
+//   POST /api/drip    { wallet }: 0.1 free devnet SOL for a player with almost none (drip.ts; devnet only)
 //   GET /proof/<market>/<sha256>.json.gz  a sealed CoinGecko snapshot, passed through from the keeper (keeperfeed.ts)
 // Reads only public accounts on the rollup, without logging in (tables, profiles, and pools after their reveal),
 // plus the keeper's live CoinGecko numbers every 30 s (the browser never talks to CoinGecko or the keeper).
@@ -9,7 +10,8 @@ import { RPC_MAX_BODY, checkRpcBody, rpcUpstream } from './rpc.ts'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Connection, PublicKey } from '@solana/web3.js'
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js'
+import { Drip } from './drip.ts'
 import {
   ENDPOINTS, MARKETS, decodeProfile, decodeReveal, decodeRound, poolPda, profilePda, slotPda,
   type LiveState, type Network, type RevealView, type RoundView,
@@ -31,6 +33,7 @@ import { CardService } from './card.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
+const dripRate = new RateLimiter(5, 60_000) // drip asks per visitor per minute (the drip's own limits are per day)
 const statsRate = new RateLimiter(120, 60_000) // stats pages per visitor per minute
 const exportRate = new RateLimiter(20, 60_000) // data exports per visitor per minute
 
@@ -51,6 +54,25 @@ const SEASON: Record<Network, number> = { devnet: 3, mainnet: 1 }
 const TAG = `${NETWORK}-s${SEASON[NETWORK]}`
 const REVEALS_FILE = path.join(DATA_DIR, `reveals.${TAG}.jsonl`)
 const handles = new HandleStore(path.join(DATA_DIR, 'handles.json'))
+// the drip wallet key (env DRIP_KEY, a JSON byte array) stays on the server; no key = the drip says it is off
+const dripKey = (() => { try { return process.env.DRIP_KEY ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(process.env.DRIP_KEY))) : null } catch { console.error('[drip] DRIP_KEY unreadable'); return null } })()
+const dripConn = new Connection(RPC_UPSTREAM, 'confirmed')
+const drip = dripKey ? new Drip({
+  network: NETWORK,
+  file: path.join(DATA_DIR, `drip.${NETWORK}.json`),
+  genesis: () => dripConn.getGenesisHash(),
+  balance: async (w) => BigInt(await dripConn.getBalance(new PublicKey(w), 'confirmed')),
+  potBalance: async () => BigInt(await dripConn.getBalance(dripKey.publicKey, 'confirmed')),
+  send: async (to, lamports) => {
+    const { blockhash, lastValidBlockHeight } = await dripConn.getLatestBlockhash('confirmed')
+    const tx = new Transaction({ feePayer: dripKey.publicKey, blockhash, lastValidBlockHeight }).add(SystemProgram.transfer({ fromPubkey: dripKey.publicKey, toPubkey: new PublicKey(to), lamports }))
+    tx.sign(dripKey)
+    const sig = await dripConn.sendRawTransaction(tx.serialize())
+    await dripConn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed')
+    return sig
+  },
+  now: () => Date.now(),
+}) : null
 // every revealed round, for the stats pages and exports (rebuilt from the reveals file if the database is new)
 const history = new HistoryStore(path.join(DATA_DIR, `history.${TAG}.db`))
 const imported = history.importJsonl(REVEALS_FILE)
@@ -188,6 +210,19 @@ http.createServer(guard((req, res) => {
   }
   if (url.pathname === '/api/state') {
     return send(req, res, 200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, JSON.stringify(state))
+  }
+  if (url.pathname === '/api/drip' && req.method === 'POST') {
+    const out = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); res.end(JSON.stringify(body)) }
+    if (!dripRate.allow(ip)) return out(429, { ok: false, reason: 'ip_limit', message: 'Too many tries. Wait a minute.' })
+    if (!drip) return out(503, { ok: false, reason: 'dry', message: 'Free test SOL is off right now. Get some at faucet.solana.com.' })
+    let body = ''
+    req.on('data', (c) => { body += c; if (body.length > 512) req.destroy() })
+    req.on('end', () => {
+      let wallet = ''
+      try { wallet = String(JSON.parse(body).wallet ?? '') } catch { /* bad body */ }
+      void drip.give(wallet, ip).then((r) => out(r.ok ? 200 : r.reason === 'error' ? 502 : 200, r)).catch(() => out(500, { ok: false, reason: 'error', message: "Couldn't send test SOL right now. Try again in a minute." }))
+    })
+    return
   }
   if (url.pathname === '/api/handle' && req.method === 'POST') {
     if (!claimRate.allow(ip)) { res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '60' }); return res.end(JSON.stringify({ ok: false, error: 'Too many tries. Wait a minute.' })) }

@@ -143,7 +143,7 @@ export function WalletBar({ p, cur, network }: { p: Player; cur: Currency; netwo
       <div className="signin">
         <button className="wallet" onClick={() => void p.signIn()} disabled={p.busy.kind === 'wallet'}>{p.busy.kind === 'wallet' ? 'Check your wallet…' : 'Sign in to play'}</button>
         <span className="why">You sign one message. It makes your play key. Nothing moves.</span>
-        {p.busy.kind === 'error' && <Status p={p} />}
+        {(p.busy.kind === 'error' || p.busy.kind === 'done') && <Status p={p} />}
       </div>
     )
   }

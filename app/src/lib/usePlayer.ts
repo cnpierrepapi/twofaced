@@ -12,6 +12,7 @@ import { useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { DELEGATION_PROGRAM_ID, EPHEMERAL_SPL_TOKEN_PROGRAM_ID, deriveEphemeralAta, deriveShuttleEphemeralAta, getAuthToken } from '@magicblock-labs/ephemeral-rollups-sdk'
 import nacl from 'tweetnacl'
 import { ADDS_PAUSED_NOTE, addsPaused } from './addpause'
+import { askDrip, wantsDrip } from './drip'
 import { ENDPOINTS, betPda, decodeBet, profilePda, type Network } from './game'
 import { CURRENCIES, MINTS, type Currency } from './currency'
 import {
@@ -218,6 +219,17 @@ export function usePlayer(network: Network) {
     const id = window.setInterval(() => void refreshRef.current(), 20_000)
     return () => window.clearInterval(id)
   }, [connected, wallet, address, signedIn, network])
+
+  // Free devnet SOL (his ask 10 Dec): a wallet that connects with under 0.05 test SOL gets 0.1 from our drip, once.
+  const dripAsked = useRef(new Set<string>())
+  useEffect(() => {
+    if (!wallet || !wantsDrip(network, st.sol) || dripAsked.current.has(wallet)) return
+    dripAsked.current.add(wallet)
+    void askDrip('', wallet).then((r) => {
+      if (r.sent) { busy({ kind: 'done', what: 'we sent you 0.1 test SOL to play with', link: '' }); setTimeout(() => void refreshRef.current(), 2500) }
+      else if (r.message) busy({ kind: 'error', what: 'free test SOL', message: r.message })
+    })
+  }, [wallet, network, st.sol])
 
   /** Send and wait for "confirmed". `by` = 'wallet' (a popup) or the play key (signs here, no popup, pays the fee). */
   const send = useCallback(async (conn: Connection, ixs: TransactionInstruction[], what: string, rollup: boolean, final: boolean, by: 'wallet' | Keypair): Promise<string> => {
