@@ -6,6 +6,7 @@ import { aliasFor } from '../lib/names'
 import { recordOf } from '../lib/record'
 import { Guide } from '../Help'
 import { X_URL, heroTagParts, netTag } from '../lib/beta'
+import { PauseNotice } from '../PauseNotice'
 import { createCity, SEATS, type City } from './city'
 import { KIND_NAME, kindFor } from './characters'
 
@@ -115,6 +116,7 @@ export function Landing() {
       </header>
 
       <section className="lp-hero">
+        <PauseNotice network={state?.network} variant="card" />
         <span className="lp-tag">{tagMain}{tagBeta && <span className="lp-nowrap"> · {tagBeta}</span>}</span>
         <h1>Say one thing.<br /><em>Bet another.</em></h1>
         <p id="lp-desc" className={`lp-desc ${more ? 'open' : ''}`}>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take a cut of the liars' winnings.</p>

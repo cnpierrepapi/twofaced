@@ -3,6 +3,7 @@ import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react
 import { WalletModalProvider } from '@solana/wallet-adapter-react-ui'
 import '@solana/wallet-adapter-react-ui/styles.css'
 import { netTag } from './lib/beta'
+import { PauseNotice } from './PauseNotice'
 import { LandedDialog } from './Landed'
 import { RevealPopup } from './RevealPopup'
 import { MarketHistory } from './MarketHistory'
@@ -56,6 +57,7 @@ function Game({ state, connected, now, network }: { state: LiveState | null; con
   const liveBets = state?.rounds.reduce((a, r) => a + (r.status === 'open' ? r.players.length : 0), 0) ?? 0
   return (
     <div className="page">
+      <PauseNotice network={state?.network} variant="strip" />
       <nav className="navbar" aria-label="Pages">
         <Link to={{ page: 'tables' }} className={`pagelink ${onTables || single ? 'on' : ''}`}>Tables</Link>
         <Link to={{ page: 'board' }} className={`pagelink ${route.page !== 'tables' && route.page !== 'market' && !mine ? 'on' : ''}`}>Stats</Link>

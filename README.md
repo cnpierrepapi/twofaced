@@ -3,10 +3,24 @@
 </p>
 
 <p align="center">
-  <a href="https://app.twofaced.fun"><img src="https://img.shields.io/badge/live_beta-Solana_mainnet-c6ff3d?style=flat-square&labelColor=08080b" alt="Live beta on Solana mainnet"></a>
+  <a href="#mainnet-is-paused"><img src="https://img.shields.io/badge/mainnet_deposits-paused-ffcc4d?style=flat-square&labelColor=08080b" alt="Mainnet deposits paused"></a>
+  <a href="https://app.twofaced.fun"><img src="https://img.shields.io/badge/play_now-Solana_devnet-c6ff3d?style=flat-square&labelColor=08080b" alt="Play now on Solana devnet"></a>
   <a href="https://twofaced.fun/litepaper"><img src="https://img.shields.io/badge/read-the_litepaper-ff3d8b?style=flat-square&labelColor=08080b" alt="Litepaper"></a>
   <a href="https://x.com/twofaced_fun"><img src="https://img.shields.io/badge/X-@twofaced__fun-f2f0ea?style=flat-square&labelColor=08080b&logo=x&logoColor=f2f0ea" alt="@twofaced_fun on X"></a>
 </p>
+
+<a id="mainnet-is-paused"></a>
+
+> [!WARNING]
+> **Judges, read this first: mainnet deposits are paused, and [app.twofaced.fun](https://app.twofaced.fun) is running on devnet so you can play for free.**
+>
+> On 9 Dec Solana cut the rent every new account has to hold, roughly in half. MagicBlock's mainnet TEE, the private rollup our tables run on, still checks the old amount. So every account made since the 9th gets turned away at the door. A new player's first deposit lands on Solana and never shows up in the game. Their engine says it straight out: `InsufficientFundsForRent`. Accounts made before the 9th still play fine, which is why the mainnet crowd keeps betting.
+>
+> We've reported it with the full evidence ([magicblock-validator#2035](https://github.com/magicblock-labs/magicblock-validator/issues/2035)) and we're in contact with MagicBlock to get it fixed. No real player got caught. We found it with our own test wallets and paused adding on mainnet the same morning.
+>
+> The exact same flow works on devnet today. Same program, same markets, same CoinGecko settlement. So until MagicBlock ships the fix, the tables live there.
+>
+> To play: switch your wallet to devnet (Phantom: Settings, Developer Settings, Testnet Mode), grab free SOL at [faucet.solana.com](https://faucet.solana.com), then open [app.twofaced.fun](https://app.twofaced.fun) and press Add.
 
 # TWO FACED
 
@@ -16,7 +30,7 @@ TWO FACED is a prediction market where lying is allowed. Every bet has two halve
 
 So you get to do two things. Call the market. And read the people around you.
 
-Live beta on Solana mainnet: [twofaced.fun](https://twofaced.fun) (the town) and [app.twofaced.fun](https://app.twofaced.fun) (the tables). Also: [litepaper](https://twofaced.fun/litepaper), [roadmap](https://twofaced.fun/roadmap), [@twofaced_fun](https://x.com/twofaced_fun).
+Live beta: [twofaced.fun](https://twofaced.fun) (the town) and [app.twofaced.fun](https://app.twofaced.fun) (the tables), on devnet while mainnet deposits are paused ([why](#mainnet-is-paused)). Also: [litepaper](https://twofaced.fun/litepaper), [roadmap](https://twofaced.fun/roadmap), [@twofaced_fun](https://x.com/twofaced_fun).
 
 ![The tables on app.twofaced.fun: Crown, Births next 15 min and the Category race, each with its countdown, the calls so far and the last result](docs/tables.png)
 
