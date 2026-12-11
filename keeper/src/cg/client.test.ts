@@ -2,7 +2,10 @@
 // census was thrown away 8 times; it settled on the next tick, 103 s after close). 408 = CoinGecko's own timeout: try again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CgClient } from "./client.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { CgClient, cgKeyFromEnv } from "./client.js";
 
 function fakeFetch(statuses: number[]) {
   const calls: number[] = [];
@@ -40,5 +43,32 @@ test("429 and 5xx still retried; a bad request (400) or a refused key (401) stil
     const f = fakeFetch([s, 200]);
     await assert.rejects(new CgClient("CG-test", { fetchImpl: f.impl as any, sleep: noSleep }).get("/x"), new RegExp(`HTTP ${s}$`));
     assert.equal(f.calls.length, 1, `status ${s}`);
+  }
+});
+
+test("HTTP 400 on the pool query is retried (11 Dec 00:00-00:03 UTC: CoinGecko answered 400 to megafilter queries that work)", async () => {
+  const f = fakeFetch([400, 400, 200]);
+  const body = await new CgClient("CG-test", { fetchImpl: f.impl as any, sleep: noSleep }).get("/onchain/pools/megafilter", { page: 7 });
+  assert.deepEqual(body, { data: [{ id: "pool" }] });
+  assert.deepEqual(f.calls, [400, 400, 200]);
+  // still a bounded number of tries, then it fails naming the status
+  const g = fakeFetch([400]);
+  await assert.rejects(new CgClient("CG-test", { fetchImpl: g.impl as any, sleep: noSleep, maxRetries: 2 }).get("/onchain/pools/megafilter"), /HTTP 400 after 3 tries/);
+  assert.equal(g.calls.length, 3);
+});
+
+test("the local key is found on whichever line of env.txt holds it (11 Dec: it moved from line 70 to 72)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cgkey-"));
+  const file = path.join(dir, "env.txt");
+  const saved = process.env.CG_API_KEY;
+  delete process.env.CG_API_KEY;
+  try {
+    fs.writeFileSync(file, [...Array.from({ length: 71 }, (_, i) => `LINE_${i}=x`), "coingecko CG-abcdefghij123456"].join("\n"));
+    assert.equal(cgKeyFromEnv(file), "CG-abcdefghij123456");
+    fs.writeFileSync(file, "nothing here\n");
+    assert.throws(() => cgKeyFromEnv(file), /no CoinGecko key/);
+  } finally {
+    if (saved !== undefined) process.env.CG_API_KEY = saved;
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

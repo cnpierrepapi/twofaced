@@ -1,7 +1,9 @@
-// CoinGecko Pro API client for the keeper. The key comes from the CG_API_KEY variable (Railway) or, locally, line 70
-// of Documents/env.txt; it only ever goes in the request header, never in a URL, a log line or an error.
-// Rate limits (429), CoinGecko's own timeouts (408) and server errors (5xx) are retried with backoff; anything else
-// (a refused key, a bad request) fails at once. Every attempt is counted per UTC day so the watcher can see the plan's budget.
+// CoinGecko Pro API client for the keeper. The key comes from the CG_API_KEY variable (Railway) or, locally, the line of
+// Documents/env.txt that holds it; it only ever goes in the request header, never in a URL, a log line or an error.
+// Rate limits (429), CoinGecko's own timeouts (408) and server errors (5xx) are retried with backoff, and so is a 400 on
+// the pool query (megafilter): our query there is fixed and valid, and on 11 Dec 00:00-00:03 UTC CoinGecko answered it
+// 400 for three minutes, which voided two Births 1h rounds. Anything else (a refused key, a bad request elsewhere) fails
+// at once. Every attempt is counted per UTC day so the watcher can see the plan's budget.
 import fs from "node:fs";
 
 export const CG_BASE = "https://pro-api.coingecko.com/api/v3";
@@ -72,7 +74,7 @@ export class CgClient {
       }
       last = status;
       // 408 = CoinGecko timed out on its side (9 Dec 20:00 UTC: one megafilter page threw away a whole Births settle census)
-      const retryable = status === 0 || status === 408 || status === 429 || status >= 500;
+      const retryable = status === 0 || status === 408 || status === 429 || status >= 500 || (status === 400 && pathname === "/onchain/pools/megafilter");
       if (!retryable) throw new Error(`CoinGecko ${pathname}: HTTP ${status}`);
       if (attempt < this.maxRetries) await this.sleep(Math.min(30_000, 1000 * 2 ** attempt));
     }
@@ -80,12 +82,11 @@ export class CgClient {
   }
 }
 
-/** The key from CG_API_KEY, else from line 70 of the local env.txt (never printed). */
+/** The key from CG_API_KEY, else from whichever line of the local env.txt holds it (never printed). */
 export function cgKeyFromEnv(envFile = "C:/Users/user/Documents/env.txt"): string {
   const k = process.env.CG_API_KEY;
   if (k) return k.trim();
-  const lines = fs.readFileSync(envFile, "utf8").split(/\r?\n/);
-  const m = (lines[69] ?? "").match(/CG-[A-Za-z0-9]{10,}/);
+  const m = fs.readFileSync(envFile, "utf8").match(/CG-[A-Za-z0-9]{10,}/);
   if (!m) throw new Error("no CoinGecko key (set CG_API_KEY)");
   return m[0];
 }
