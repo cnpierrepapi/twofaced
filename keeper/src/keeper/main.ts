@@ -63,9 +63,11 @@ setSnapshotClock(() => Date.now() + clockOffsetSeconds() * 1000); // stamp snaps
 const SNAP_DIR = path.join(DATA_DIR, "snapshots");
 const history = new HistoryStore(path.join(DATA_DIR, "cg-history.json"));
 const batch = new ProofBatcher(SNAP_DIR);
+/** One log line per page asked for again (the census keeps every page it already has). */
+const pageRetry = (read: string) => (page: number, error: string) => emit("cg_error", { where: `settle ${read} page ${page} (asking again)`, message: error });
 const readers: Readers = {
-  births: (s, e) => readBirths(cg, s, e),
-  club: (s, e) => readClub(cg, s, e),
+  births: (s, e, until) => readBirths(cg, s, e, undefined, { retryUntil: until, onRetry: pageRetry("births") }),
+  club: (s, e, until) => readClub(cg, s, e, { retryUntil: until, onRetry: pageRetry("club") }),
   crown: () => readCrown(cg),
   race: () => readRace(cg),
   birthsPools: async (s, e) => (await censusWindow(megafilterPages(cg, BIRTHS_QUERY), s, e, { concurrency: PAGE_CONCURRENCY, maxPages: 1_500 })).pools,

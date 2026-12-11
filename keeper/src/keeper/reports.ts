@@ -18,13 +18,15 @@ import { BIRTHS_LAG, CG_MARKETS, marketDef, type MarketDef } from "../cg/markets
 import fs from "node:fs";
 import path from "node:path";
 import { saveSnapshot, type Snapshot } from "../cg/snapshot.js";
+import { SETTLE_WINDOW } from "./decide.js";
 
 type Snap = Omit<Snapshot, "market" | "step" | "table">;
 
 /** The CoinGecko reads the keeper needs (cg/fetch.ts in production, fakes in tests). */
 export interface Readers {
-  births(start: number, end: number): Promise<{ count: number; snap: Snap }>;
-  club(classStart: number, classEnd: number): Promise<{ count: number; snap: Snap }>;
+  /** `retryUntil` (ms since epoch): keep asking for a failed page until then, keeping the pages already read */
+  births(start: number, end: number, retryUntil?: number): Promise<{ count: number; snap: Snap }>;
+  club(classStart: number, classEnd: number, retryUntil?: number): Promise<{ count: number; snap: Snap }>;
   crown(): Promise<{ top: string[]; addresses: string[]; names?: string[]; snap: Snap }>;
   race(): Promise<{ a: number; b: number; snap: Snap }>;
   /** every pool created in [start, end) (backfill only; no snapshot) */
@@ -43,6 +45,8 @@ export interface Report {
 }
 
 export const ZERO_HASH: number[] = Array(32).fill(0);
+/** Seconds kept back from the program's settle window for sealing the snapshot and sending the settle. */
+export const SETTLE_SEND_MARGIN = 40;
 const m0 = (market: number) => marketDef(market);
 const DEFAULT_KEY = PublicKey.default.toBase58();
 const iso = (unix: number) => new Date(unix * 1000).toISOString();
@@ -169,20 +173,22 @@ export class Reports {
   settle(market: number, lockTs: number, closeTs: number = lockTs + m0(market).delay): Promise<Report> {
     const m = marketDef(market);
     const old = closeTs - lockTs > OLD_TIMING;
+    // a failed CoinGecko page is asked for again until this, so the settle can still land inside the program's window
+    const retryUntil = (closeTs + SETTLE_WINDOW - SETTLE_SEND_MARGIN) * 1000;
     return this.once(`settle:${market}:${lockTs}`, async () => {
       switch (m.key) {
         case "births_1h":
         case "births_15m": {
           // new: the round's own window shifted by CoinGecko's listing delay; old: counted after lock, 5 min delay
           const [from, to] = old ? [lockTs, closeTs - 300] : [lockTs - m.betting - BIRTHS_LAG, lockTs - BIRTHS_LAG];
-          const r = await this.readers.births(from, to);
+          const r = await this.readers.births(from, to, retryUntil);
           this.history.add(m.key, { end: lockTs, value: r.count });
           return { a: BigInt(r.count), b: 0n, subject: DEFAULT_KEY, top: [], hash: this.seal(m, "close", lockTs, r.snap) };
         }
         case "club_100": {
           // new: the class born in the hour before the round opened; old: the hour before lock
           const open = old ? lockTs : lockTs - m.betting;
-          const r = await this.readers.club(open - 3600, open);
+          const r = await this.readers.club(open - 3600, open, retryUntil);
           this.history.add(m.key, { end: lockTs, value: r.count });
           return { a: BigInt(r.count), b: 0n, subject: DEFAULT_KEY, top: [], hash: this.seal(m, "close", lockTs, r.snap) };
         }

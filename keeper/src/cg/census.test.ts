@@ -134,3 +134,38 @@ test("$100 club asks CoinGecko for the class's age band (whole hours, never cutt
   // read right at the end of the class: from age 0
   assert.deepEqual(clubAgeBand(classStart, classEnd, classEnd), { pool_created_hour_min: 0, pool_created_hour_max: 1 });
 });
+
+// 11 Dec 16:00 UTC: one page timed out (408) five times and the whole hour was read again from page 1 (Births 1h void).
+test("a failed page is asked for again until the deadline; pages already read are kept, not read again", async () => {
+  const { fetchPage, asked } = server(fx.pages);
+  let fails = 2;
+  const flaky: PageFetcher = async (page) => {
+    if (page === 3 && fails > 0) { fails--; asked.push(-page); throw new Error("CoinGecko /onchain/pools/megafilter: HTTP 408 after 5 tries"); }
+    return fetchPage(page);
+  };
+  const retried: number[] = [];
+  const r = await censusWindow(flaky, T0, T1, { retryUntil: Date.now() + 60_000, onRetry: (p) => retried.push(p), sleep: async () => {} });
+  const plain = await censusWindow(server(fx.pages).fetchPage, T0, T1);
+  assert.equal(r.count, plain.count);
+  assert.deepEqual(retried, [3, 3]);
+  // page 3 failed twice then came back; no other page was asked for twice
+  const good = asked.filter((p) => p > 0);
+  assert.equal(new Set(good).size, good.length);
+});
+
+test("a page still failing at the deadline ends the census with no number (never a short count)", async () => {
+  const failing: PageFetcher = async (page) => { if (page === 2) throw new Error("HTTP 408"); return fx.pages[page - 1]; };
+  let retries = 0;
+  // the census stops asking once the next ask would land past the deadline (PAGE_RETRY_PAUSE_MS ahead)
+  const until = Date.now() + 3_600;
+  await assert.rejects(censusWindow(failing, T0, T1, { retryUntil: until, onRetry: () => retries++, sleep: (ms) => new Promise((r) => setTimeout(r, 200)) }), /408/);
+  assert.ok(retries >= 1 && retries <= 5, `retries ${retries}`);
+  assert.ok(Date.now() < until, "gave up before the deadline, not after");
+});
+
+test("without a deadline the first failed page still ends the census (as before)", async () => {
+  let calls = 0;
+  const failing: PageFetcher = async (page) => { calls++; if (page === 1) throw new Error("HTTP 408"); return { data: [] }; };
+  await assert.rejects(censusWindow(failing, T0, T1), /408/);
+  assert.equal(calls, 1);
+});

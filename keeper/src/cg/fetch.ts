@@ -1,7 +1,7 @@
 // The keeper's CoinGecko reads, each returning the number it reports AND the snapshot that proves it
 // (snapshot.ts seals and saves it; the sha256 goes on chain). Pure counting lives in census/crown/race.ts.
 import type { CgClient } from "./client.js";
-import { BIRTHS_QUERY, CLUB_QUERY, PAGE_CONCURRENCY, censusWindow, clubAgeBand, clubCount, trimPage, type PageFetcher } from "./census.js";
+import { BIRTHS_QUERY, CLUB_QUERY, PAGE_CONCURRENCY, censusWindow, clubAgeBand, clubCount, trimPage, type CensusOpts, type PageFetcher } from "./census.js";
 import { TRENDING_PATH, TRENDING_QUERY, poolAddress, trendingTop } from "./crown.js";
 import { CATEGORIES_PATH, raceCaps } from "./race.js";
 import { CROWN_TOP_N, RACE_CATEGORIES } from "./markets.js";
@@ -22,9 +22,12 @@ export function megafilterPages(client: CgClient, query: Record<string, string |
 type Partial_ = Omit<Snapshot, "market" | "step" | "table">;
 
 /** New Solana pools created in [start, end). */
-export async function readBirths(client: CgClient, start: number, end: number, maxPages?: number): Promise<{ count: number; snap: Partial_ }> {
+/** `retry`: keep asking for a failed page until then (census.ts CensusOpts.retryUntil), keeping the pages read. */
+export type Retry = Pick<CensusOpts, "retryUntil" | "onRetry">;
+
+export async function readBirths(client: CgClient, start: number, end: number, maxPages?: number, retry: Retry = {}): Promise<{ count: number; snap: Partial_ }> {
   const takenAt = new Date(clockMs()).toISOString();
-  const r = await censusWindow(megafilterPages(client, BIRTHS_QUERY), start, end, { maxPages, concurrency: PAGE_CONCURRENCY });
+  const r = await censusWindow(megafilterPages(client, BIRTHS_QUERY), start, end, { maxPages, concurrency: PAGE_CONCURRENCY, ...retry });
   return {
     count: r.count,
     snap: {
@@ -35,10 +38,10 @@ export async function readBirths(client: CgClient, start: number, end: number, m
 }
 
 /** $100 club: pools created in [classStart, classEnd) with $100+ volume in the last hour, read now. */
-export async function readClub(client: CgClient, classStart: number, classEnd: number): Promise<{ count: number; snap: Partial_ }> {
+export async function readClub(client: CgClient, classStart: number, classEnd: number, retry: Retry = {}): Promise<{ count: number; snap: Partial_ }> {
   const takenAt = new Date(clockMs()).toISOString();
   const query = { ...CLUB_QUERY, ...clubAgeBand(classStart, classEnd, Math.floor(Date.now() / 1000)) };
-  const r = await clubCount(megafilterPages(client, query), classStart, classEnd, { concurrency: PAGE_CONCURRENCY });
+  const r = await clubCount(megafilterPages(client, query), classStart, classEnd, { concurrency: PAGE_CONCURRENCY, ...retry });
   return {
     count: r.count,
     snap: {

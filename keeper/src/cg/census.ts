@@ -57,16 +57,44 @@ export function parsePool(raw: any): Pool {
 export const PAGE_CONCURRENCY = 6;
 
 /** Every pool created in [start, end), reading pages (several at a time) until they are older than `start`. */
+export interface CensusOpts {
+  maxPages?: number;
+  concurrency?: number;
+  /** ms since epoch: a page that fails (the client already retried it) is asked for again until then, and every page
+   * read so far is kept. Without it the first failed page ends the census. 11 Dec 16:00 UTC: one page timed out (408)
+   * 5 times, the whole hour was thrown away and read again from page 1, and Births 1h settled 324 s late (void). */
+  retryUntil?: number;
+  /** told about each page asked for again (the keeper logs it) */
+  onRetry?: (page: number, error: string) => void;
+  /** waits between asks of a failed page (tests pass a fake) */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** Pause between asks of a page that failed. */
+export const PAGE_RETRY_PAUSE_MS = 3_000;
+
 export async function censusWindow(
-  fetchPage: PageFetcher, start: number, end: number, opts: { maxPages?: number; concurrency?: number } = {},
+  fetchPage: PageFetcher, start: number, end: number, opts: CensusOpts = {},
 ): Promise<CensusResult> {
   const maxPages = opts.maxPages ?? MAX_PAGES;
   const concurrency = Math.max(1, opts.concurrency ?? 1);
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const page = async (n: number) => {
+    for (;;) {
+      try {
+        return await fetchPage(n);
+      } catch (e: any) {
+        if (opts.retryUntil === undefined || Date.now() + PAGE_RETRY_PAUSE_MS >= opts.retryUntil) throw e;
+        opts.onRetry?.(n, String(e?.message ?? e).slice(0, 160));
+        await sleep(PAGE_RETRY_PAUSE_MS);
+      }
+    }
+  };
   const seen = new Map<string, Pool>();
   const raw: any[] = [];
   for (let first = 1; first <= maxPages; first += concurrency) {
     const batch = Array.from({ length: Math.min(concurrency, maxPages - first + 1) }, (_, k) => first + k);
-    const bodies = await Promise.all(batch.map((n) => fetchPage(n)));
+    const bodies = await Promise.all(batch.map((n) => page(n)));
     // pages are processed in order; anything fetched past the stop page is dropped (older still, can't count)
     for (let k = 0; k < bodies.length; k++) {
       const body = bodies[k];
@@ -119,7 +147,7 @@ function finish(seen: Map<string, Pool>, raw: any[], start: number, end: number)
 /** $100 club: of the pools created in [classStart, classEnd), those with $100+ volume in the last hour. The pages
  * come from CLUB_QUERY + clubAgeBand (CoinGecko pre-filters to $100+ in 24 h, a superset for pools under a day old). */
 export async function clubCount(
-  fetchPage: PageFetcher, classStart: number, classEnd: number, opts: { maxPages?: number; concurrency?: number } = {},
+  fetchPage: PageFetcher, classStart: number, classEnd: number, opts: CensusOpts = {},
 ): Promise<CensusResult> {
   const c = await censusWindow(fetchPage, classStart, classEnd, opts);
   const pools = c.pools.filter((p) => p.h1 >= CLUB_MIN_H1_USD);

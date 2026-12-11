@@ -11,7 +11,8 @@ import path from "node:path";
 import { PublicKey } from "@solana/web3.js";
 import { HistoryStore } from "../cg/history.js";
 import { loadSnapshot } from "../cg/snapshot.js";
-import { ProofBatcher, Reports, ZERO_HASH, memoText, type Readers } from "./reports.js";
+import { ProofBatcher, Reports, SETTLE_SEND_MARGIN, ZERO_HASH, memoText, type Readers } from "./reports.js";
+import { SETTLE_WINDOW } from "./decide.js";
 
 const H = 1_765_000_800; // an hour boundary
 const A1 = "6e3jZLtf4tQbWZm3f7A66jF8tfZn6MRQVrbDFgcNWarA";
@@ -194,4 +195,17 @@ test("proof batch: every sealed snapshot queued; a flush seals the list itself; 
   // a memo that failed to send puts its entries back for the next one
   batch.requeue(f);
   assert.equal(batch.pending().length, 2);
+});
+
+test("births and $100 club settles keep asking for a failed page until 40 s before the program's settle window ends", async () => {
+  const until: Record<string, number | undefined> = {};
+  const { reports } = setup({
+    births: async (_s, _e, u) => { until.births = u; return { count: 1, snap: snap({ count: 1 }) }; },
+    club: async (_s, _e, u) => { until.club = u; return { count: 1, snap: snap({ count: 1 }) }; },
+  });
+  const close = H + 3600;
+  await reports.settle(0, close, close);
+  await reports.settle(1, close, close);
+  assert.equal(until.births, (close + SETTLE_WINDOW - SETTLE_SEND_MARGIN) * 1000);
+  assert.equal(until.club, (close + 300 - 40) * 1000);
 });
