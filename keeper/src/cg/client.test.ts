@@ -72,3 +72,35 @@ test("the local key is found on whichever line of env.txt holds it (11 Dec: it m
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// 11 Dec 19:45 UTC: CoinGecko hung every call (HTTP 0 after 5 x 30 s) and a try already waiting ran the settle past its window.
+test("a try that hangs is cut off at the deadline, and no try starts after it", async () => {
+  let calls = 0;
+  const hang = (_url: string, init: { signal?: AbortSignal }) => new Promise<any>((_, reject) => {
+    calls++;
+    init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+  });
+  const cg = new CgClient("CG-test", { fetchImpl: hang as any, sleep: noSleep, timeoutMs: 30_000 });
+  const t0 = Date.now();
+  await assert.rejects(cg.get("/onchain/pools/megafilter", { page: 1 }, { deadline: t0 + 400 }), /out of time|HTTP 0/);
+  const took = Date.now() - t0;
+  assert.ok(took < 1_500, `stopped at the deadline, not after 30 s tries (took ${took} ms)`);
+  assert.ok(calls >= 1);
+});
+
+test("a deadline already passed sends nothing", async () => {
+  const f = fakeFetch([200]);
+  const cg = new CgClient("CG-test", { fetchImpl: f.impl as any, sleep: noSleep });
+  await assert.rejects(cg.get("/x", {}, { deadline: Date.now() - 1 }), /out of time/);
+  assert.equal(f.calls.length, 0);
+});
+
+test("no retry is started when its backoff would end past the deadline", async () => {
+  const f = fakeFetch([408]);
+  const slept: number[] = [];
+  const cg = new CgClient("CG-test", { fetchImpl: f.impl as any, sleep: async (ms) => { slept.push(ms); } });
+  // 1.5 s left: the 1 s backoff fits, the 2 s one doesn't
+  await assert.rejects(cg.get("/onchain/pools/megafilter", {}, { deadline: Date.now() + 1_500 }), /HTTP 408/);
+  assert.deepEqual(slept, [1000]);
+  assert.equal(f.calls.length, 2);
+});

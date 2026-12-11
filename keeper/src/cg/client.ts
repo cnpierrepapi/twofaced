@@ -53,15 +53,21 @@ export class CgClient {
     this.count++;
   }
 
-  async get(pathname: string, params: Record<string, string | number> = {}): Promise<any> {
+  /** `deadline` (ms since epoch): no try runs past it and none starts after it (a settle has to land in its window;
+   * 11 Dec 19:45 UTC CoinGecko hung every call for ~3 min and a try already waiting ran the settle 4 s past it).
+   * `timeoutMs` overrides the client's wait for one try. */
+  async get(pathname: string, params: Record<string, string | number> = {}, opts: { deadline?: number; timeoutMs?: number } = {}): Promise<any> {
     const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
     const url = `${CG_BASE}${pathname}${q ? `?${q}` : ""}`;
     let last = 0;
+    const left = () => (opts.deadline === undefined ? Infinity : opts.deadline - Date.now());
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      if (left() <= 0) throw new Error(`CoinGecko ${pathname}: out of time${last ? ` (last HTTP ${last})` : ""}`);
       this.tick();
       let status = 0;
       try {
-        const signal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(this.timeoutMs) : undefined;
+        const wait = Math.max(1, Math.min(opts.timeoutMs ?? this.timeoutMs, left()));
+        const signal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(wait) : undefined;
         const res = await this.fetchImpl(url, { headers: { "x-cg-pro-api-key": this.key, accept: "application/json" }, signal });
         status = res.status;
         if (res.ok) {
@@ -76,7 +82,11 @@ export class CgClient {
       // 408 = CoinGecko timed out on its side (9 Dec 20:00 UTC: one megafilter page threw away a whole Births settle census)
       const retryable = status === 0 || status === 408 || status === 429 || status >= 500 || (status === 400 && pathname === "/onchain/pools/megafilter");
       if (!retryable) throw new Error(`CoinGecko ${pathname}: HTTP ${status}`);
-      if (attempt < this.maxRetries) await this.sleep(Math.min(30_000, 1000 * 2 ** attempt));
+      if (attempt < this.maxRetries) {
+        const pause = Math.min(30_000, 1000 * 2 ** attempt);
+        if (pause >= left()) break; // the next try couldn't start before the deadline
+        await this.sleep(pause);
+      }
     }
     throw new Error(`CoinGecko ${pathname}: HTTP ${last} after ${this.maxRetries + 1} tries`);
   }

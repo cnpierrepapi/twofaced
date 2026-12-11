@@ -15,8 +15,13 @@ let clockMs: () => number = () => Date.now();
 export function setSnapshotClock(f: () => number) { clockMs = f; }
 const iso = (unix: number) => new Date(unix * 1000).toISOString();
 
-export function megafilterPages(client: CgClient, query: Record<string, string | number>): PageFetcher {
-  return (page) => client.get(MEGAFILTER_PATH, { ...query, page });
+/** A normal megafilter page takes ~1.4 s; a try waits at most this long (it was the client's 30 s: on 11 Dec 19:45 UTC
+ * CoinGecko hung and each page burnt 5 x 30 s of a 300 s settle window). */
+export const PAGE_TIMEOUT_MS = 15_000;
+
+/** `deadline` (ms since epoch): no page request runs past it. */
+export function megafilterPages(client: CgClient, query: Record<string, string | number>, deadline?: number): PageFetcher {
+  return (page) => client.get(MEGAFILTER_PATH, { ...query, page }, { deadline, timeoutMs: PAGE_TIMEOUT_MS });
 }
 
 type Partial_ = Omit<Snapshot, "market" | "step" | "table">;
@@ -27,7 +32,7 @@ export type Retry = Pick<CensusOpts, "retryUntil" | "onRetry">;
 
 export async function readBirths(client: CgClient, start: number, end: number, maxPages?: number, retry: Retry = {}): Promise<{ count: number; snap: Partial_ }> {
   const takenAt = new Date(clockMs()).toISOString();
-  const r = await censusWindow(megafilterPages(client, BIRTHS_QUERY), start, end, { maxPages, concurrency: PAGE_CONCURRENCY, ...retry });
+  const r = await censusWindow(megafilterPages(client, BIRTHS_QUERY, retry.retryUntil), start, end, { maxPages, concurrency: PAGE_CONCURRENCY, ...retry });
   return {
     count: r.count,
     snap: {
@@ -41,7 +46,7 @@ export async function readBirths(client: CgClient, start: number, end: number, m
 export async function readClub(client: CgClient, classStart: number, classEnd: number, retry: Retry = {}): Promise<{ count: number; snap: Partial_ }> {
   const takenAt = new Date(clockMs()).toISOString();
   const query = { ...CLUB_QUERY, ...clubAgeBand(classStart, classEnd, Math.floor(Date.now() / 1000)) };
-  const r = await clubCount(megafilterPages(client, query), classStart, classEnd, { concurrency: PAGE_CONCURRENCY, ...retry });
+  const r = await clubCount(megafilterPages(client, query, retry.retryUntil), classStart, classEnd, { concurrency: PAGE_CONCURRENCY, ...retry });
   return {
     count: r.count,
     snap: {
