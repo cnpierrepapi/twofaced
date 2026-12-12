@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { EMPTY_BOX, shown, tapped, typed } from './lib/amountbox'
 import { SIDE_DOWN, SIDE_UP } from './lib/game'
 import { betFlow, type BetDraft } from './lib/betflow'
 import { amount, type Currency } from './lib/currency'
@@ -33,10 +34,11 @@ export function BetPanel({ player, bettingOpen, limits, currency, sides, onClose
   player: Player; bettingOpen: boolean; limits: { min: number; max: number }; currency: Currency; sides: Sides; onClose: () => void
   onPlace: (d: { call: number; real: number; text: string }) => void
 }) {
-  const [d, setD] = useState<BetDraft>({ real: null, call: null, amount: null })
+  const [picks, setPicks] = useState<Omit<BetDraft, 'amount'>>({ real: null, call: null })
+  const [box, setBox] = useState(EMPTY_BOX)
+  const d: BetDraft = { ...picks, amount: box.amount }
   const name = nameOf(sides)
   // the amount exactly as typed (or the chip), so tiny amounts like 0.000000001 SOL go out exact
-  const [text, setText] = useState('')
   const f0 = betFlow(d, { limits, wallet: !!player.address, bettingOpen, alreadyBet: false, currency })
   const inPlay = player.money[currency].inPlay
   const extra = f0.canPlace && !player.signedIn ? 'Sign in to play first (top right).'
@@ -51,11 +53,11 @@ export function BetPanel({ player, bettingOpen, limits, currency, sides, onClose
     <div className="betpanel">
       <div className={cls(1)}>
         <div className="step-head"><span className="n">1</span><b>Where your money really goes</b><span className="lock" title="Only you can see this"><LockIcon /> hidden</span></div>
-        <SidePick label="Real side" sides={sides} value={d.real} onPick={(real) => setD({ ...d, real })} />
+        <SidePick label="Real side" sides={sides} value={d.real} onPick={(real) => setPicks({ ...picks, real })} />
       </div>
       <div className={cls(2)} aria-disabled={step < 2}>
         <div className="step-head"><span className="n">2</span><b>What you tell the table</b><span className="lock open">public</span></div>
-        {step >= 2 && <SidePick label="Your call" sides={sides} value={d.call} onPick={(call) => setD({ ...d, call })} />}
+        {step >= 2 && <SidePick label="Your call" sides={sides} value={d.call} onPick={(call) => setPicks({ ...picks, call })} />}
         {f.bluff != null && <p className={`verdict ${f.bluff ? 'v-bluff' : 'v-straight'}`}>{f.bluff ? `Bluffing: you'll say ${name(d.call)}, your money's on ${name(d.real)}.` : `Playing it straight: ${name(d.call)} both ways.`}</p>}
       </div>
       <div className={cls(3)} aria-disabled={step < 3}>
@@ -63,10 +65,10 @@ export function BetPanel({ player, bettingOpen, limits, currency, sides, onClose
         {step >= 3 && (
           <div className="amount">
             {chips.filter((c) => c <= limits.max).map((c) => (
-              <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => { setD({ ...d, amount: c }); setText(String(c)) }}>{amount(c, currency, { short: true })}</button>
+              <button key={c} className={`chip ${d.amount === c ? 'on' : ''}`} onClick={() => setBox(tapped(c))}>{amount(c, currency, { short: true })}</button>
             ))}
-            <label className="custom"><span>{UNIT[currency].mark}</span><input inputMode="decimal" aria-label={`Amount in ${UNIT[currency].spoken}`} placeholder="other" value={d.amount != null && !chips.includes(d.amount) ? text : ''}
-              onChange={(e) => { setText(e.target.value); setD({ ...d, amount: e.target.value === '' ? null : Number(e.target.value) }) }} /></label>
+            <label className="custom"><span>{UNIT[currency].mark}</span><input inputMode="decimal" aria-label={`Amount in ${UNIT[currency].spoken}`} placeholder="other" value={shown(box)}
+              onChange={(e) => setBox(typed(e.target.value))} /></label>
           </div>
         )}
       </div>
@@ -75,7 +77,7 @@ export function BetPanel({ player, bettingOpen, limits, currency, sides, onClose
         {step >= 3 && f.reason && <p className="why">{f.reason}</p>}
         {step === 4 && !f.reason && <p className="summary">{amount(d.amount ?? 0, currency)} on {name(d.real)}, hidden. The table sees {name(d.call)}.</p>}
         <div className="row">
-          <button className="place" disabled={!f.canPlace || working} onClick={() => d.call != null && d.real != null && onPlace({ call: d.call, real: d.real, text })}>{working ? 'Check your wallet…' : 'Place your bluff'}</button>
+          <button className="place" disabled={!f.canPlace || working} onClick={() => d.call != null && d.real != null && onPlace({ call: d.call, real: d.real, text: box.text })}>{working ? 'Check your wallet…' : 'Place your bluff'}</button>
           <button className="cancel" onClick={onClose}>Cancel</button>
         </div>
       </div>
