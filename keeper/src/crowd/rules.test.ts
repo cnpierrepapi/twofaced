@@ -25,7 +25,7 @@ test("stakes: SOL 350,000 to 3,500,000 lamports, both ends reachable, never outs
   }
 });
 
-test("stakes: SKR 2 to 20 SKR (6 decimals; his SKR tables 10 Dec), so six bets riding fit a member's ~176 SKR", () => {
+test("stakes: SKR 2 to 20 SKR (6 decimals; his SKR tables 10 Dec), so eight bets riding fit a member's ~176 SKR", () => {
   assert.equal(pickStake("SKR", 0), 2_000_000n);
   assert.equal(pickStake("SKR", 0.999_999_999_9), 20_000_000n);
   for (let i = 0; i < 2000; i++) {
@@ -35,13 +35,13 @@ test("stakes: SKR 2 to 20 SKR (6 decimals; his SKR tables 10 Dec), so six bets r
   assert.ok(MONEY.SKR.stakeMax * BigInt(CROWD.maxRiding) < 176_000_000n);
 });
 
-test("joining: each open table is a 50% coin, and a member never has more than 6 bets riding (his yes 8 Dec: 3 -> 6)", () => {
-  assert.equal(CROWD.maxRiding, 6);
-  const open = [1, 2, 3, 4, 5, 6, 7, 8];
+test("joining: each open table is a 50% coin, and a member never has more than 8 bets riding (his yes: 3 -> 6 on 8 Dec, 6 -> 8 on 12 Dec)", () => {
+  assert.equal(CROWD.maxRiding, 8);
+  const open = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   // rand always under 0.5 = would join everything, but the limit holds
-  assert.deepEqual(tablesToJoin(open, 0, () => 0.1), [1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(tablesToJoin(open, 5, () => 0.1), [1]);
-  assert.deepEqual(tablesToJoin(open, 6, () => 0.1), []);
+  assert.deepEqual(tablesToJoin(open, 0, () => 0.1), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(tablesToJoin(open, 7, () => 0.1), [1]);
+  assert.deepEqual(tablesToJoin(open, 8, () => 0.1), []);
   // rand always 0.5 or over = sits this one out
   assert.deepEqual(tablesToJoin(open, 0, () => 0.7), []);
   // over many rounds a member skips about half the tables it could have joined

@@ -1,6 +1,6 @@
 // The crowd's rules (PLAN 15, his yes 7 Dec evening). Five mainnet players run by us; on the site they look like anyone
 // else (no tag, his call). Pure functions, tests in rules.test.ts; main.ts wires them to the chain.
-//   - Joining: each open table is a 50% coin per member, never more than 6 bets riding at once (his yes 8 Dec, was 3),
+//   - Joining: each open table is a 50% coin per member, never more than 8 bets riding at once (his yes 12 Dec; 3, then 6 since 8 Dec),
 //     and at least 2 members in every round (his yes 8 Dec), topped up from members with room.
 //   - Bets: real side a coin flip, except when all the crowd's money in that round is on one side: then the other side
 //     (his yes 8 Dec), so a round the crowd plays always has money on both sides. Bluff 40%. Stakes, rebalance and
@@ -16,7 +16,7 @@
 export const CROWD = {
   joinChance: 0.5,
   /** bets riding at once, across every currency */
-  maxRiding: 6,
+  maxRiding: 8,
   /** fewest crowd members in a round */
   minPerRound: 2,
   bluffChance: 0.4,
