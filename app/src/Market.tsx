@@ -85,7 +85,7 @@ function Table({ r, state, me, now, player }: { r: RoundView; state: LiveState; 
     <div className="table">
       <p className={`table-hint ${sample.enabled ? 'go' : ''}`}>
         {sample.enabled || sample.callsLeft != null
-          ? <>You have <b>{sample.callsLeft} of {MAX_CALLS}</b> call-outs left. Right read takes a cut of their winnings, wrong read gives them a cut of yours.</>
+          ? <>You have <b>{sample.callsLeft} of {MAX_CALLS}</b> call-outs left. Right read takes their winnings, wrong read gives them yours.</>
           : sample.reason}
       </p>
       <ol className="roster">

@@ -27,7 +27,7 @@ export function calloutLanded(o: { target: string; saysLie: boolean }): Landed {
   return {
     title: `You called ${o.target} ${o.saysLie ? 'a LIAR' : 'HONEST'}`,
     body: [
-      'Read them right and you take a cut of their winnings. Read them wrong and they take a cut of yours.',
+      'Read them right and you take their winnings. Read them wrong and they take yours.',
       'You find out at the reveal.',
     ],
   }

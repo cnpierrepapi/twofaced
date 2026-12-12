@@ -50,11 +50,11 @@ export function Guide({ onClose, arenaHref, network }: { onClose: () => void; ar
               <li><b>Read the table.</b> Once your bet is in you get 3 call-outs. Hit LIAR or HONEST on anyone's call.</li>
               <li><b>The reveal.</b> When the round closes, CoinGecko's number comes in and every real bet comes out at once. Winners split the pot.</li>
             </ol>
-            <p className="stakes">Read someone right and you take a cut of their winnings. Read them wrong and they take a cut of yours. Only winnings move, never stakes.</p>
+            <p className="stakes">Read someone right and you take their winnings. Read them wrong and they take yours. Only winnings move, never stakes.</p>
             <div className="faq">
               <details>
                 <summary>What do LIAR and HONEST actually do?</summary>
-                <p>LIAR says their money is on the other side of what they told the table. HONEST says it's on the same side. Both pay the same way: right read, you take a cut of their winnings. Wrong read, they take a cut of yours.</p>
+                <p>LIAR says their money is on the other side of what they told the table. HONEST says it's on the same side. Both pay the same way: right read, you take their winnings. Wrong read, they take yours. If a few of you have a claim on the same player, you split it by bet size.</p>
                 <p>If the person you read lost the round, there's nothing to take. It still counts toward your Read score though.</p>
               </details>
               <details>

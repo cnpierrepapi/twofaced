@@ -27,7 +27,7 @@ export const ROADMAP: RoadmapItem[] = [
   {
     title: 'Opinion markets',
     when: 'later',
-    body: "Markets where the crowd's money decides the answer. Most of the time people just copy a KOL, because everyone can watch the KOL's side fill up. Here you can't. The real money stays hidden, anyone can fake a crowd by calling one side and betting the other, and a KOL who really moves the room gets called HONEST by everyone, who then take a cut of every win. Following stops paying. Reading starts to.",
+    body: "Markets where the crowd's money decides the answer. Most of the time people just copy a KOL, because everyone can watch the KOL's side fill up. Here you can't. The real money stays hidden, anyone can fake a crowd by calling one side and betting the other, and a KOL who really moves the room gets called HONEST by everyone, who then split every win between them. Following stops paying. Reading starts to.",
   },
   {
     title: 'The crowd gets faces',

@@ -119,7 +119,7 @@ export function Landing() {
         <PauseNotice network={state?.network} variant="card" />
         <span className="lp-tag">{tagMain}{tagBeta && <span className="lp-nowrap"> · {tagBeta}</span>}</span>
         <h1>Say one thing.<br /><em>Bet another.</em></h1>
-        <p id="lp-desc" className={`lp-desc ${more ? 'open' : ''}`}>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take a cut of the liars' winnings.</p>
+        <p id="lp-desc" className={`lp-desc ${more ? 'open' : ''}`}>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take the liars' winnings.</p>
         <div className="lp-cta">
           <a className="lp-launch big" href={appUrl()}>Launch app</a>
           <span className="lp-note">Everyone walking around down there is a real player at the tables right now. Tap one to see how honest they've been.</span>

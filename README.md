@@ -61,7 +61,7 @@ When the round closes the result comes in, and every real bet comes out at once.
 
 Once you have a bet in, you can point at up to three other players and say LIAR or HONEST.
 
-Read someone right and you take a cut of their winnings. Read them wrong and they take a cut of yours. Only winnings move, never anyone's stake. Calling someone honest pays the same way as calling them a liar, which is what makes it worth doing. A player everyone reads as HONEST gets taxed every time they win, so even the honest ones bluff sometimes.
+Read someone right and you take their winnings. Read them wrong and they take yours. Only winnings move, never anyone's stake. Calling someone honest pays the same way as calling them a liar, which is what makes it worth doing. A player everyone reads as HONEST gets taxed every time they win, so even the honest ones bluff sometimes.
 
 A few details that matter:
 
