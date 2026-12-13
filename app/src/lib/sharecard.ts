@@ -11,6 +11,7 @@ import { MARKETS, sideWord } from './markets.ts'
 import { RESULT } from './consts.ts'
 import { amount, type Currency } from './currency.ts'
 import { tableLabels, aliasFor } from './names.ts'
+import { netOf } from './net.ts'
 import { lockOf } from './roundname.ts'
 import { hash } from './format.ts'
 import { forCurrency, leaderboards, playerStats, ratings, type Dataset } from './stats.ts'
@@ -71,7 +72,7 @@ export function roundCard(v: RevealView, wallet: string, handles: Record<string,
   const me = v.players[seat]
   const names = tableLabels(v.players.map((p) => p.wallet), handles)
   const currency: Currency = v.currency ?? 'USDC'
-  const net = tidy(me.payout - me.amount)
+  const net = netOf(me.payout, me.amount, currency)
   const base = {
     type: 'round' as const, slot: v.slotId, round: v.round, wallet, name: names[seat], market: v.market,
     marketName: MARKETS[v.market]?.name ?? 'Market', when: whenUtc(lockOf(v.market, v.settledAt)),

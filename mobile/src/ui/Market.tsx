@@ -9,14 +9,15 @@ import { rowActions, MAX_CALLS } from '../../../app/src/lib/challenge.ts'
 import { recordOf } from '../../../app/src/lib/record.ts'
 import { tableLabels } from '../../../app/src/lib/names.ts'
 import { lineLabel, proofHref, settledText, sideWord, voidText, type Facts } from '../../../app/src/lib/markets.ts'
-import { lastPlayedReveal, runningLabel } from '../../../app/src/lib/tablecards.ts'
+import { lastPlayedReveal, runningLabel, tableOrder } from '../../../app/src/lib/tablecards.ts'
+import { netOf } from '../../../app/src/lib/net.ts'
 import { lockOf, roundName } from '../../../app/src/lib/roundname.ts'
 import { CG_ATTRIBUTION } from '../../../app/src/lib/attribution.ts'
 import { C, F, alpha } from '../theme'
 import { SERVER } from '../config'
 import { Anton, Btn, Dim, Expander, K, Mono, T } from './bits'
 import { Mask } from './Mask'
-import { callCounts, cardAsk, championOf, openRound, shortSides, tableOrder } from './cards'
+import { callCounts, cardAsk, championOf, openRound, shortSides } from './cards'
 import { Status } from './Shell'
 import { MarketHistory } from './Stats'
 import { useChrome, useCur } from './Screen'
@@ -151,7 +152,7 @@ function Reveal({ v, state }: { v: RevealView; state: LiveState }) {
   const labels = tableLabels(v.players.map((p) => p.wallet), state.handles)
   const right = v.players.reduce((a, p) => a + p.challengeRight.filter(Boolean).length, 0)
   const total = v.players.reduce((a, p) => a + p.challenges.length, 0)
-  const top = v.players.map((p, i) => ({ p, i })).filter((x) => x.p.profit > 0).sort((a, b) => b.p.profit - a.p.profit).slice(0, 3)
+  const top = v.players.map((p, i) => ({ p, i })).filter((x) => netOf(x.p.payout, x.p.amount, cur) > 0).sort((a, b) => b.p.profit - a.p.profit).slice(0, 3)
   return (
     <Expander style={s.reveal} title={head} label={`${isVoid ? 'Refunded' : `${sideWord(v.market, v.result)} won`}, details`}
       summary={<T style={{ fontSize: 13.5, color: C.body }}>{bluffers.length} of {v.players.length} lied</T>}>

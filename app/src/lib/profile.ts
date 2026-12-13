@@ -3,6 +3,7 @@
 import type { RevealView, RoundView } from './game.ts'
 import type { Currency } from './currency.ts'
 import type { Facts } from './markets.ts'
+import { netOf } from './net.ts'
 
 export type Outcome = 'won' | 'lost' | 'refunded'
 /** One call-out: `wallet` is the other player (the target for ones you made, the reader for ones made on you). */
@@ -23,8 +24,6 @@ export function outcomeOf(result: number, realSide: number): Outcome {
   return realSide === result ? 'won' : 'lost'
 }
 
-const cents = (v: number) => Math.round(v * 1e9) / 1e9
-
 export function historyRow(v: RevealView, wallet: string): HistoryRow | null {
   const i = v.players.findIndex((p) => p.wallet === wallet)
   if (i < 0) return null
@@ -36,7 +35,7 @@ export function historyRow(v: RevealView, wallet: string): HistoryRow | null {
   return {
     key: `${v.slotId}:${v.round}`, slotId: v.slotId, round: v.round, market: v.market, currency: v.currency ?? 'USDC', settledAt: v.settledAt,
     result: v.result, outcome: outcomeOf(v.result, p.realSide), call: p.call, realSide: p.realSide,
-    amount: p.amount, payout: p.payout, profit: cents(p.payout - p.amount), facts: v.facts,
+    amount: p.amount, payout: p.payout, profit: netOf(p.payout, p.amount, v.currency ?? 'USDC'), facts: v.facts,
     made: p.challenges.map((c, j) => ({ wallet: v.players[c.target]?.wallet ?? '?', saysLie: c.saysLie, right: !!p.challengeRight[j], moved: p.challengeMoved[j] ?? 0 })),
     received,
   }

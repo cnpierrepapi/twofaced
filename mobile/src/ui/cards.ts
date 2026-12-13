@@ -36,11 +36,6 @@ export function callCounts(r: Pick<RoundView, 'players'>): [number, number] {
   return [up, r.players.length - up]
 }
 
-/** The order people are listed at a table: you, then everyone in the order they sat down. Newcomers go to the bottom and
- * nobody ever moves, because a row that jumps as you tap calls out the wrong person (it did, 12 Dec). */
-export const tableOrder = (players: number, me: number): number[] =>
-  [...(me >= 0 ? [me] : []), ...Array.from({ length: players }, (_, i) => i).filter((i) => i !== me)]
-
 /** What the bet button does next. It always does something useful: connect, sign in, add money, or place. */
 export type NextStep = 'connect' | 'signin' | 'add' | 'place'
 export function nextStep(p: { wallet: string | null; signedIn: boolean; inPlay: number | null }, want: number | null): NextStep {

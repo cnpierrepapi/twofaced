@@ -8,6 +8,7 @@ import { aliasFor } from '../../../app/src/lib/names.ts'
 import { clock, short } from '../../../app/src/lib/format.ts'
 import { settledText, sideWord, voidText } from '../../../app/src/lib/markets.ts'
 import { liveSeats, type HistoryRow } from '../../../app/src/lib/profile.ts'
+import { netOf } from '../../../app/src/lib/net.ts'
 import { amount, currenciesFor, type Currency } from '../../../app/src/lib/currency.ts'
 import type { Baseline, Boards, Edge, MarketStats, PlayerStats, Rate, Rating } from '../../../app/src/lib/stats.ts'
 import { boardHeadline, calloutLine, edgeText, needText, pct } from '../../../app/src/lib/statstext.ts'
@@ -377,7 +378,7 @@ function Mine({ v, me }: { v: RevealView; me: string | null }) {
   const p = me ? v.players.find((x) => x.wallet === me) : undefined
   if (!p) return null
   const cur: Currency = v.currency ?? 'USDC'
-  const net = Math.round((p.payout - p.amount) * 1e9) / 1e9
+  const net = netOf(p.payout, p.amount, cur)
   const isVoid = v.result !== RESULT.UP && v.result !== RESULT.DOWN
   return (
     <View style={[s.mineBox, { borderLeftColor: isVoid || net === 0 ? C.dim : net > 0 ? C.up : C.down }]}>

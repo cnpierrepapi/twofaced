@@ -10,7 +10,8 @@ import { Link } from './Link'
 import { Mask } from './Mask'
 import { BetPanel } from './BetPanel'
 import type { Player } from './lib/usePlayer'
-import { lastPlayedReveal, runningLabel } from './lib/tablecards'
+import { lastPlayedReveal, runningLabel, tableOrder } from './lib/tablecards'
+import { netOf } from './lib/net'
 import { lockOf, roundName } from './lib/roundname'
 import { CG_ATTRIBUTION } from './lib/attribution'
 
@@ -77,9 +78,8 @@ function Table({ r, state, me, now, player }: { r: RoundView; state: LiveState; 
   const received = r.players.map(() => ({ lie: 0, truth: 0 }))
   r.players.forEach((p) => p.challenges.forEach((c) => { if (received[c.target]) received[c.target][c.saysLie ? 'lie' : 'truth']++ }))
   const meIndex = me ? r.players.findIndex((p) => p.wallet === me) : -1
-  // you first, then the most called-out, then the newest
-  const order = r.players.map((_, i) => i).reverse()
-    .sort((a, b) => (b === meIndex ? 1 : 0) - (a === meIndex ? 1 : 0) || (received[b].lie + received[b].truth) - (received[a].lie + received[a].truth))
+  // you first, then everyone in the order they sat down, so no row ever moves under a tap
+  const order = tableOrder(r.players.length, meIndex)
   const sample = rowActions({ me, round: r, now, target: meIndex === 0 ? 1 : 0 })
   return (
     <div className="table">
@@ -189,7 +189,7 @@ function Reveal({ v, state }: { v: RevealView; state: LiveState }) {
   const labels = tableLabels(v.players.map((p) => p.wallet), state.handles)
   const right = v.players.reduce((a, p) => a + p.challengeRight.filter(Boolean).length, 0)
   const total = v.players.reduce((a, p) => a + p.challenges.length, 0)
-  const top = v.players.map((p, i) => ({ p, i })).filter((x) => x.p.profit > 0).sort((a, b) => b.p.profit - a.p.profit).slice(0, 3)
+  const top = v.players.map((p, i) => ({ p, i })).filter((x) => netOf(x.p.payout, x.p.amount, cur) > 0).sort((a, b) => b.p.profit - a.p.profit).slice(0, 3)
   return (
     <Expander className="card reveal" title={head} summary={<span className="mono">gap <b className="gold">{Math.abs(visUp - realUp).toFixed(0)}</b> · {bluffers.length}/{v.players.length} lied</span>}>
       <p className="settled">{settledText(v.market, v.facts, names)} <ProofLinks market={v.market} facts={v.facts} /></p>

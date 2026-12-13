@@ -5,6 +5,7 @@ import { RESULT } from './consts.ts'
 import { tableLabels } from './names.ts'
 import { amount, type Currency } from './currency.ts'
 import { hrefFor } from './route.ts'
+import { netOf } from './net.ts'
 import type { RevealView } from './game.ts'
 
 /** Seconds after the hour during which single popups wait and the digest gathers. His model 8 Dec: every market
@@ -49,7 +50,7 @@ export function revealCard(v: RevealView, me: string | null, handles: Record<str
   let you: string | null = null
   let won = false
   if (mine) {
-    const net = Math.round((mine.payout - mine.amount) * 1e9) / 1e9
+    const net = netOf(mine.payout, mine.amount, cur)
     won = net > 0
     you = net > 0 ? `You won ${amount(net, cur)}.` : net < 0 ? `You lost ${amount(-net, cur)}.` : 'You broke even.'
   }

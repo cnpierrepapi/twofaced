@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { callCounts, cardAsk, nextStep, openRound, shortSides, tableOrder } from './cards.ts'
+import { callCounts, cardAsk, nextStep, openRound, shortSides } from './cards.ts'
 import { MARKETS } from '../../../app/src/lib/markets.ts'
 
 const round = (o: any): any => ({ slotId: 1, market: 2, currency: 'SOL', status: 'open', lockTs: 1000, players: [], facts: { line: 0 }, ...o })
@@ -26,11 +26,6 @@ test('a card bets on the open round that closes first, in its own currency', () 
   assert.equal(openRound(null, 2, 'SOL', 1), null)
 })
 test('calls are counted by what people said', () => assert.deepEqual(callCounts({ players: [{ call: 1 }, { call: 2 }, { call: 1 }] } as any), [2, 1]))
-test('a table never reorders: whoever is listed keeps their place when others join', () => {
-  assert.deepEqual(tableOrder(4, 2), [2, 0, 1, 3])
-  assert.deepEqual(tableOrder(3, -1), [0, 1, 2])
-  for (let n = 1; n < 12; n++) assert.deepEqual(tableOrder(n + 1, 0).slice(0, n), tableOrder(n, 0))
-})
 test('the bet button always has a next step', () => {
   assert.equal(nextStep({ wallet: null, signedIn: false, inPlay: null }, 1), 'connect')
   assert.equal(nextStep({ wallet: 'w', signedIn: false, inPlay: null }, 1), 'signin')
