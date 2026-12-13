@@ -58,9 +58,14 @@ export const FEE_SOL = Number(SHUTTLE_FEE_LAMPORTS) / 1e9
 const keyName = (net: Network) => `tf-playkey-${net}`
 const teeName = (net: Network) => `tf-tee-${net}`
 
+/** Connect found no wallet app to talk to. Status (ui/Shell.tsx) adds the buttons that get you one. */
+export const NO_WALLET_APP = 'You need a Solana wallet app on this phone first. Get one, then come back and tap Connect.'
+export const noWalletApp = (b: Busy) => b.kind === 'error' && b.message === NO_WALLET_APP
+
 /** Plain-language errors (no codes, no blame). Same words as the web app. */
 export function plain(e: any): string {
   const m = `${e?.message ?? e}`
+  if (e?.code === 'ERROR_WALLET_NOT_FOUND' || /no installed wallet/i.test(m)) return NO_WALLET_APP
   if (/ADDS_PAUSED/.test(m)) return ADDS_PAUSED_NOTE
   if (/User rejected|rejected the request|declined|cancel/i.test(m)) return 'You closed the wallet window. Nothing was sent.'
   if (/insufficient|0x1\b|Attempt to debit/i.test(m)) return 'Not enough in the wallet for that, plus the network fee.'

@@ -6,6 +6,7 @@ import { Link } from './Link'
 import type { LiveState, RevealView } from './lib/game'
 import { roundCard, type RoundCard } from './lib/sharecard'
 import { ShareSheet } from './ShareSheet'
+import { CgCredit } from './Market'
 
 /** share = your share card for that round (a win), when you played it */
 type Pop = { kind: 'one'; card: RevealCard; share: RoundCard | null } | { kind: 'digest'; lines: string[] }
@@ -62,6 +63,7 @@ export function RevealPopup({ state, me, only }: { state: LiveState | null; me: 
           <>
             <h2 id="revealpop-title">{pop.card.title}</h2>
             {pop.card.lines.map((line) => <p key={line}>{line}</p>)}
+            <CgCredit />
             {pop.card.you && <p className={`revealpop-you ${pop.card.won ? 'won' : ''}`}>{pop.card.you}</p>}
             {pop.share && <button className="landed-ok revealpop-share" onClick={() => { setSharing(pop.share); setPop(null) }}>Share your card</button>}
             <div className="revealpop-acts">
@@ -73,6 +75,7 @@ export function RevealPopup({ state, me, only }: { state: LiveState | null; me: 
           <>
             <h2 id="revealpop-title">The hour's reveals</h2>
             <ul className="digest">{pop.lines.map((line) => { const i = line.indexOf(':'); return <li key={line}><b>{line.slice(0, i + 1)}</b>{line.slice(i + 1)}</li> })}</ul>
+            <CgCredit />
             <button className="landed-ok" onClick={close}>Got it</button>
           </>
         )}

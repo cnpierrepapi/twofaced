@@ -1,6 +1,7 @@
 // Your money: the balance button in the header, and the slide-up panel it opens (connect, sign in, add, take out).
 import { useState } from 'react'
 import { Pressable, StyleSheet, TextInput, View } from 'react-native'
+import Clipboard from '@react-native-clipboard/clipboard'
 import { DECIMALS, amount, type Currency } from '../../../app/src/lib/currency.ts'
 import { toUnits } from '../../../app/src/lib/tx.ts'
 import { ADDS_PAUSED_NOTE, addsPaused } from '../../../app/src/lib/addpause.ts'
@@ -66,6 +67,18 @@ function SignInSheet({ p, onClose }: { p: Player; onClose: () => void }) {
   )
 }
 
+/** Your own wallet's address, to send it SOL or check it. Some wallet apps never show it (the emulator's test wallet). */
+function WalletAddress({ wallet }: { wallet: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = () => { Clipboard.setString(wallet); setCopied(true); setTimeout(() => setCopied(false), 2500) }
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={copied ? 'Address copied' : 'Copy your wallet address'} onPress={copy} style={({ pressed }) => [s.addr, pressed && { opacity: 0.7 }]}>
+      <Dim style={{ fontSize: 13.5, flex: 1 }}>Your wallet <Mono style={{ fontSize: 13, color: C.ink }}>{wallet.slice(0, 5)}…{wallet.slice(-5)}</Mono></Dim>
+      <T accessibilityLiveRegion="polite" style={{ fontFamily: F.sansBold, fontSize: 14, color: copied ? C.up : C.gold }}>{copied ? 'Copied' : 'Copy address'}</T>
+    </Pressable>
+  )
+}
+
 function AddTakeSheet({ p, cur, onClose }: { p: Player; cur: Currency; onClose: () => void }) {
   const [side, setSide] = useState<'add' | 'out'>('add')
   const [text, setText] = useState('')
@@ -88,10 +101,11 @@ function AddTakeSheet({ p, cur, onClose }: { p: Player; cur: Currency; onClose: 
           {!adding && <Btn title="All" label="Take out all" kind="ghost" disabled={working || !m.units} onPress={() => { setText(''); void p.withdraw(cur, '', true) }} style={[s.main, { minWidth: 76 }]} />}
         </View>
       </>}>
-      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={s.bal}><K>in play</K><Mono style={s.balN} accessibilityLabel={`In play ${m.inPlay == null ? 'loading' : amount(m.inPlay, cur)}`}>{m.inPlay == null ? '…' : amount(m.inPlay, cur)}</Mono></View>
         <View style={s.bal}><K>in your wallet</K><Mono style={s.balN}>{m.wallet == null ? '…' : amount(m.wallet, cur)}</Mono></View>
       </View>
+      {p.wallet && <WalletAddress wallet={p.wallet} />}
       {p.parked.map((x) => (
         <View key={x.meta} style={s.parked} accessibilityRole="alert">
           <T style={{ fontSize: 13.5, lineHeight: 19 }}><Mono style={{ fontFamily: F.monoBold }}>{amount(x.amount, x.currency)}</Mono> did not reach the game. It is safe on Solana and only you can get it.</T>
@@ -131,6 +145,7 @@ const s = StyleSheet.create({
   p: { fontSize: 15, lineHeight: 22, color: C.body, paddingBottom: 6 },
   note: { fontSize: 13, lineHeight: 18 },
   bal: { flex: 1, backgroundColor: C.panel2, borderRadius: 6, padding: 12, gap: 4 },
+  addr: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, marginBottom: 6 },
   balN: { fontSize: 19, fontFamily: F.monoBold },
   parked: { borderWidth: 1, borderColor: C.gold, borderRadius: 6, padding: 12, marginBottom: 12, gap: 8, fontSize: 13.5, lineHeight: 19 },
   two: { flexDirection: 'row', borderWidth: 1, borderColor: C.line, borderRadius: 6, overflow: 'hidden', marginBottom: 10 },

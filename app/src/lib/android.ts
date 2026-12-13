@@ -3,8 +3,8 @@
 // mobile/app.json saying the same thing.
 const REPO = 'https://github.com/cnpierrepapi/twofaced'
 export const ANDROID = {
-  version: '1.0.1',
-  versionCode: 2,
+  version: '1.0.2',
+  versionCode: 3,
   size: '41 MB',
   /** always the newest release's file */
   apk: `${REPO}/releases/latest/download/twofaced.apk`,

@@ -15,14 +15,26 @@ import type { Release } from '../live/update'
 import { C, F, alpha } from '../theme'
 import { NET } from '../config'
 import { Anton, Btn, Dim, K, Mono, T } from './bits'
-import { goRound } from './Market'
+import { CgCredit, goRound } from './Market'
 import { ShareSheet } from './ShareSheet'
+import { noWalletApp } from '../player/engine'
 import type { Player } from '../player/types'
 
 // ---------------------------------------------------------------- status line
+/** Solflare is on Solana Mobile's own list of wallets that work with apps like this; the list has the others. */
+const WALLETS = [['Get Solflare', 'https://play.google.com/store/apps/details?id=com.solflare.mobile'], ['Other wallets', 'https://wallets.solanamobile.com']] as const
+
 export function Status({ p }: { p: Player }) {
   const b = p.busy
   if (b.kind === 'idle') return null
+  if (noWalletApp(b) && b.kind === 'error') return (
+    <View style={[s.status, { borderLeftColor: C.gold, flexDirection: 'column', alignItems: 'stretch', gap: 10 }]} accessibilityLiveRegion="polite">
+      <T style={{ fontSize: 14, lineHeight: 20 }}>{b.message}</T>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {WALLETS.map(([title, url]) => <Btn key={url} title={title} kind="ghost" onPress={() => void Linking.openURL(url)} style={{ flex: 1 }} />)}
+      </View>
+    </View>
+  )
   const edge = b.kind === 'done' ? C.up : b.kind === 'error' ? C.lie : C.gold
   return (
     <View style={[s.status, { borderLeftColor: edge }]} accessibilityLiveRegion="polite">
@@ -138,6 +150,7 @@ export function RevealPop({ state, me, hold }: { state: LiveState | null; me: st
         <>
           <Anton style={s.dlgH}>{pop.card.title}</Anton>
           {pop.card.lines.map((line) => <T key={line} style={s.dlgP}>{line}</T>)}
+          <CgCredit style={{ marginBottom: 12 }} />
           {pop.card.you && <T style={[s.dlgP, { fontFamily: F.sansBold, color: pop.card.won ? C.up : C.ink }]}>{pop.card.you}</T>}
           {pop.share && <Btn title="Share your card" kind="up" onPress={() => { setSharing(pop.share); setPop(null) }} style={{ marginBottom: 8 }} />}
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -149,6 +162,7 @@ export function RevealPop({ state, me, hold }: { state: LiveState | null; me: st
         <>
           <Anton style={s.dlgH}>The hour's reveals</Anton>
           {pop.lines.map((line) => { const i = line.indexOf(':'); return <T key={line} style={[s.dlgP, s.digest]}><T style={{ fontFamily: F.sansBold }}>{line.slice(0, i + 1)}</T>{line.slice(i + 1)}</T> })}
+          <CgCredit style={{ marginTop: 4, marginBottom: 12 }} />
           <Btn title="Got it" onPress={close} />
         </>
       )}

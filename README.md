@@ -36,7 +36,7 @@ Play on the [web](https://app.twofaced.fun) or [your phone](#on-your-phone). It'
 
 ## On your phone
 
-Same tables, same money. It opens on the live rounds, and it can tell you when one you bet in closes.
+Some rounds are five minutes long. Nobody sits at a desk for that. So bet, lock your phone, and it can buzz you when your round closes. Same tables and same money as the site.
 
 ![The Android app: the live tables, placing a bluff, and a market with the LIAR and HONEST buttons](docs/phone.png)
 
@@ -44,7 +44,7 @@ Same tables, same money. It opens on the live rounds, and it can tell you when o
 
 1. Chrome says the file might be harmful. It says that about any app from outside the Play Store. Tap Download anyway.
 2. Open it, let your browser install apps when Android asks, tap Install.
-3. Connect the Solana wallet app on your phone and sign one message.
+3. Connect your Solana wallet app and sign one message. Don't have one? [Solflare](https://play.google.com/store/apps/details?id=com.solflare.mobile) is one, and Solana Mobile keeps [a list](https://wallets.solanamobile.com) of the others.
 
 It's a beta and the money is real, so start small. We've played mainnet rounds with it on an Android 15 emulator, not on a physical phone yet. If yours does something weird, [tell us](https://x.com/twofaced_fun).
 
@@ -199,7 +199,7 @@ cp .env.example .env
 cd app
 npm install
 npm run build
-npm test                 # 266 tests
+npm test                 # 294 tests
 node --env-file=../.env --import tsx server/index.ts      # http://localhost:8080
 ```
 
@@ -216,7 +216,7 @@ The phone app, with the Android SDK, JDK 17 and an emulator or a phone plugged i
 ```
 cd mobile
 npm install
-npm test                 # 58 tests
+npm test                 # 60 tests
 npx expo run:android
 ```
 
@@ -234,4 +234,4 @@ cargo test                       # 74 tests: whole rounds on a simulated rollup
 
 ## Status
 
-Mainnet opened on 7 December with 20 SOL tables. 20 SKR tables came on the 10th and the Android app on the 13th. USDC tables run on devnet and come to mainnet next. Built for the Solana Foundation Perps and Prediction Markets hackathon.
+Mainnet opened on 7 December with 20 SOL tables. 20 SKR tables came on the 10th and the Android app on the 13th. USDC tables run on devnet and come to mainnet next. Built for the Solana Foundation Perps and Prediction Markets hackathon. The Android app is our entry for [Long Tail](https://superteam.fun/earn/hackathon/long-tail), the CoinGecko API one.

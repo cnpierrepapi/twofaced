@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <meta name="theme-color" content="#08080b" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>TWO FACED · Play a round on us</title>
+  </head>
+  <body>
+    <main id="judge">
+      <header><b>TWO FACED</b><span id="net" hidden></span></header>
+      <h1 id="title">Play a round on us</h1>
+      <p id="lead" aria-live="polite">Checking your link.</p>
+      <section id="steps" hidden>
+        <ol>
+          <li><b>Get the app.</b> <a id="apk">Download the APK</a> on an Android phone, or drop it on an emulator. Chrome will grumble about the file. It does that with any app from outside the Play Store.</li>
+          <li><b>Have a wallet app on the same phone.</b> <a href="https://play.google.com/store/apps/details?id=com.solflare.mobile">Solflare</a> if you don't have one. On an emulator, Solana Mobile's Fake Wallet.</li>
+          <li><b>Connect and sign.</b> Open TWO FACED, tap Connect, sign one message. Stay connected.</li>
+          <li><b>Get your 0.02 SOL.</b> Tap your balance, top right, then Copy address. Paste it below. It's real SOL, on mainnet.</li>
+          <li><b>Add 0.004 SOL.</b> Same panel. Your wallet pays about 0.0165. Most of that sets up your seat.</li>
+          <li><b>Bet 0.002.</b> Crown is the quick one, five minutes. Say one side, bet the other if you like. Then point at someone and call LIAR.</li>
+          <li><b>Take it out.</b> Same place you added it. It's back in your wallet in seconds.</li>
+        </ol>
+      </section>
+      <footer>
+        <form id="form" hidden>
+          <label for="wallet">Your wallet's address on Solana</label>
+          <input id="wallet" name="wallet" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Paste it here" />
+          <p id="status" role="status"></p>
+          <button id="go" type="submit">Send me 0.02 SOL</button>
+        </form>
+      </footer>
+    </main>
+    <noscript>This page needs JavaScript.</noscript>
+    <script type="module" src="/src/judge.ts"></script>
+  </body>
+</html>

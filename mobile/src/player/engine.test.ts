@@ -11,7 +11,7 @@ import { derivePlayKey, fundPlan, playKeyMessage } from '../../../app/src/lib/pl
 import { profilePda } from '../../../app/src/lib/game.ts'
 import { tokenAccount } from '../../../app/src/lib/tx.ts'
 import { ADDS_PAUSED_NOTE } from '../../../app/src/lib/addpause.ts'
-import { PlayerEngine, type ConnLike, type EngineDeps } from './engine.ts'
+import { NO_WALLET_APP, PlayerEngine, noWalletApp, plain, type ConnLike, type EngineDeps } from './engine.ts'
 
 type Acct = { lamports: number; owner: PublicKey; data: Buffer }
 const token = (amount: bigint) => { const d = Buffer.alloc(165); d.writeBigUInt64LE(amount, 64); return d }
@@ -339,4 +339,22 @@ test('send it all home with nothing worth sending: says so, sends nothing', asyn
   await t.e.sendHome()
   assert.deepEqual(t.e.state.busy, { kind: 'done', what: 'nothing to send', link: '' })
   assert.equal(t.base.sent.length, 0)
+})
+
+test('no wallet app on the phone: says so and what to do, never "try again in a moment"', async () => {
+  // what Mobile Wallet Adapter throws on Android: its own error, or the bare code from the native side
+  for (const e of [new Error('Found no installed wallet that supports the mobile wallet protocol.'), Object.assign(new Error('No Activity found to handle Intent'), { code: 'ERROR_WALLET_NOT_FOUND' })]) {
+    const t = setup()
+    t.deps.wallet.connect = async () => { throw e }
+    await t.e.connect()
+    const b = t.e.state.busy
+    assert.equal(b.kind, 'error')
+    if (b.kind === 'error') { assert.equal(b.message, NO_WALLET_APP); assert.ok(noWalletApp(b)) }
+    assert.equal(t.e.state.connecting, false, 'the button works again once they have one')
+  }
+})
+
+test('other trouble never claims the wallet app is missing', () => {
+  assert.equal(noWalletApp({ kind: 'error', what: 'connect', message: plain(new Error('User rejected the request')) }), false)
+  assert.equal(noWalletApp({ kind: 'idle' }), false)
 })

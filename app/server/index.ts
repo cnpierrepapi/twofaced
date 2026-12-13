@@ -31,12 +31,15 @@ import { injectMeta, metaFor, robotsTxt, sitemapXml } from './og.ts'
 import { ASSETLINKS_PATH, assetLinksJson } from './assetlinks.ts'
 import { CardService } from './card.ts'
 import { MoveBox, type MovePlan } from '../src/lib/adminmove.ts'
+import { JudgePass } from './judge.ts'
+import { utils as anchorUtils } from '@anchor-lang/core'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
 const dripRate = new RateLimiter(5, 60_000) // drip asks per visitor per minute (the drip's own limits are per day)
 const statsRate = new RateLimiter(120, 60_000) // stats pages per visitor per minute
 const exportRate = new RateLimiter(20, 60_000) // data exports per visitor per minute
+const judgeRate = new RateLimiter(20, 60_000) // the judges' link, per visitor per minute
 const approveRate = new RateLimiter(180, 60_000) // admin move calls per visitor per minute (the old admin's side asks every second)
 
 const NETWORK = (process.env.NETWORK || 'devnet') as Network
@@ -77,6 +80,41 @@ const drip = dripKey ? new Drip({
   },
   now: () => Date.now(),
 }) : null
+// the judges' link (judge.ts): mainnet only (JUDGE_TEST=1 tries it on devnet). If its file is damaged it stays off.
+const GENESIS: Record<Network, string> = { mainnet: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG' }
+const judge = (() => {
+  if (NETWORK !== 'mainnet' && process.env.JUDGE_TEST !== '1') return null
+  const status = async (sig: string) => { const s = (await dripConn.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0]; return !s || s.confirmationStatus === 'processed' ? 'unknown' as const : s.err ? 'failed' as const : 'landed' as const }
+  try {
+    return new JudgePass({
+      file: path.join(DATA_DIR, `judge.${NETWORK}.json`),
+      rightNetwork: async () => (await dripConn.getGenesisHash()) === GENESIS[NETWORK],
+      balance: async (a) => BigInt(await dripConn.getBalance(a, 'confirmed')),
+      sign: async (from, to, lamports) => {
+        const { blockhash, lastValidBlockHeight } = await dripConn.getLatestBlockhash('confirmed')
+        const tx = new Transaction({ feePayer: from.publicKey, blockhash, lastValidBlockHeight }).add(SystemProgram.transfer({ fromPubkey: from.publicKey, toPubkey: new PublicKey(to), lamports }))
+        tx.sign(from)
+        return { sig: anchorUtils.bytes.bs58.encode(tx.signature!), raw: tx.serialize() }
+      },
+      send: async (raw, sig) => {
+        await dripConn.sendRawTransaction(raw, { maxRetries: 5 })
+        for (let i = 0; i < 40; i++) {
+          const s = await status(sig)
+          if (s === 'landed') return
+          if (s === 'failed') throw new Error('failed on chain')
+          await new Promise((r) => setTimeout(r, 1000))
+        }
+        throw new Error('not confirmed in 40 s')
+      },
+      status, now: () => Date.now(),
+    })
+  } catch (e) { console.error('[judge] off:', `${(e as Error)?.message ?? e}`.slice(0, 100)); return null }
+})()
+if (judge) {
+  console.log(`[judge] pot ${judge.address} | link /judge/${judge.code}`)
+  const home = () => judge.sendHome().then((sent) => { if (sent) console.log('[judge] over: what was left went home') }).catch((e) => console.error('[judge] home:', `${e?.message ?? e}`.slice(0, 100)))
+  setInterval(() => void home(), 3_600_000); void home()
+}
 // every revealed round, for the stats pages and exports (rebuilt from the reveals file if the database is new)
 const history = new HistoryStore(path.join(DATA_DIR, `history.${TAG}.db`))
 const imported = history.importJsonl(REVEALS_FILE)
@@ -227,6 +265,23 @@ http.createServer(guard((req, res) => {
       void drip.give(wallet, ip).then((r) => out(r.ok ? 200 : r.reason === 'error' ? 502 : 200, r)).catch(() => out(500, { ok: false, reason: 'error', message: "Couldn't send test SOL right now. Try again in a minute." }))
     })
     return
+  }
+  if (url.pathname === '/api/judge') {
+    const out = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+    if (!judgeRate.allow(ip)) return out(429, { ok: false, reason: 'too_many' })
+    if (!judge) return out(404, { ok: false, reason: 'bad_link' })
+    if (req.method !== 'POST') return void judge.view(url.searchParams.get('code') ?? '').then((v) => (v ? out(200, v) : out(404, { ok: false, reason: 'bad_link' }))).catch(() => out(502, { ok: false, reason: 'slow' }))
+    let body = ''
+    req.on('data', (c) => { body += c; if (body.length > 512) req.destroy() })
+    req.on('end', () => {
+      let code = '', wallet = ''
+      try { const b = JSON.parse(body); code = String(b.code ?? ''); wallet = String(b.wallet ?? '') } catch { /* bad body */ }
+      void judge.claim(code, wallet).then((r) => out(200, r)).catch(() => out(502, { ok: false, reason: 'slow' }))
+    })
+    return
+  }
+  if (url.pathname.startsWith('/judge/') && fs.existsSync(path.join(DIST, 'judge.html'))) {
+    return send(req, res, 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' }, fs.readFileSync(path.join(DIST, 'judge.html')))
   }
   // the admin move's mailbox (lib/adminmove.ts): the phone posts its signed half, the old admin's side collects it
   if (url.pathname === '/api/approve' || url.pathname === '/api/approve/next') {

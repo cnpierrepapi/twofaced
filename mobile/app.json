@@ -2,7 +2,7 @@
   "expo": {
     "name": "TWO FACED",
     "slug": "twofaced",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/tf-icons/icon.png",
     "scheme": "twofaced",
@@ -25,7 +25,7 @@
       ],
       "predictiveBackGestureEnabled": false,
       "package": "fun.twofaced.app",
-      "versionCode": 2
+      "versionCode": 3
     },
     "web": {
       "output": "static",
