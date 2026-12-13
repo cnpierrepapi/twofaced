@@ -5,6 +5,7 @@
 <p align="center">
   <a href="#back-on-mainnet"><img src="https://img.shields.io/badge/mainnet-back_live-c6ff3d?style=flat-square&labelColor=08080b" alt="Back live on mainnet"></a>
   <a href="https://app.twofaced.fun"><img src="https://img.shields.io/badge/play_now-Solana_mainnet-c6ff3d?style=flat-square&labelColor=08080b" alt="Play now on Solana mainnet"></a>
+  <a href="#on-your-phone"><img src="https://img.shields.io/badge/Android-get_the_app-ffcc4d?style=flat-square&labelColor=08080b&logo=android&logoColor=ffcc4d" alt="Get the Android app"></a>
   <a href="https://twofaced.fun/litepaper"><img src="https://img.shields.io/badge/read-the_litepaper-ff3d8b?style=flat-square&labelColor=08080b" alt="Litepaper"></a>
   <a href="https://x.com/twofaced_fun"><img src="https://img.shields.io/badge/X-@twofaced__fun-f2f0ea?style=flat-square&labelColor=08080b&logo=x&logoColor=f2f0ea" alt="@twofaced_fun on X"></a>
 </p>
@@ -19,7 +20,7 @@
 >
 > The TEE reads the new rent now. Before reopening we checked the accounts that were stuck. They load. And the 0.005 SOL one of our crowd wallets had stuck halfway landed in its seat.
 >
-> The bug itself is still open ([magicblock-validator#2035](https://github.com/magicblock-labs/magicblock-validator/issues/2035)) since the TEE still only reads rent at start-up, and Solana has two more rent cuts coming. If adds stall again we pause the same way and say so here.
+> MagicBlock closed the bug on 11 Dec ([magicblock-validator#2035](https://github.com/magicblock-labs/magicblock-validator/issues/2035)). They synced their nodes with Solana the day before. Solana has two more rent cuts coming though, so if adds stall again we pause the same way and say so here.
 >
 > One rule changed while we were away: call-outs take the whole profit now, on mainnet too.
 
@@ -31,13 +32,31 @@ TWO FACED is a prediction market where lying is allowed. Every bet has two halve
 
 So you get to do two things. Call the market. And read the people around you.
 
-Live beta: [twofaced.fun](https://twofaced.fun) (the town) and [app.twofaced.fun](https://app.twofaced.fun) (the tables), on Solana mainnet. We spent 10 Dec on devnet while mainnet adds were stuck ([what happened](#back-on-mainnet)). Also: [litepaper](https://twofaced.fun/litepaper), [roadmap](https://twofaced.fun/roadmap), [@twofaced_fun](https://x.com/twofaced_fun).
+Live beta: [twofaced.fun](https://twofaced.fun) (the town), [app.twofaced.fun](https://app.twofaced.fun) (the tables) and an [Android app](#on-your-phone), all on Solana mainnet. We spent 10 Dec on devnet while mainnet adds were stuck ([what happened](#back-on-mainnet)). Also: [litepaper](https://twofaced.fun/litepaper), [roadmap](https://twofaced.fun/roadmap), [@twofaced_fun](https://x.com/twofaced_fun).
 
 ![The tables on app.twofaced.fun: Crown, Births next 15 min and the Category race, each with its countdown, the calls so far and the last result](docs/tables.png)
 
 The town is the front door. Everyone walking around it is a real player at the tables right now, and you can tap one to see how honest they've been.
 
 ![The town on twofaced.fun: a little 3D city with a signpost for each market and the players walking between them](docs/town.png)
+
+<a id="on-your-phone"></a>
+
+## On your phone
+
+There's an Android app now. Same tables, same money, same players. It opens straight on the live rounds, and placing a bluff is one panel that slides up from the bottom.
+
+![The Android app: the live tables, placing a bluff, and a market with the LIAR and HONEST buttons](docs/phone.png)
+
+**[Download the APK](https://github.com/cnpierrepapi/twofaced/releases/latest/download/twofaced.apk)** (41 MB, Android 7 and up), or see the [release notes](https://github.com/cnpierrepapi/twofaced/releases/latest).
+
+1. Open the file. Android asks if your browser can install apps, because this one comes from us and not the Play Store. Allow it and tap Install.
+2. Have a Solana wallet app on the same phone. The app talks to it through Solana Mobile's Mobile Wallet Adapter.
+3. Connect, sign one message, and you're at the tables.
+
+It can also tell you when a round you bet in closes. Your phone sets that one by itself, so there's no push server and we never see it.
+
+Straight up: it's a beta. We've played real mainnet rounds with it on an Android 15 emulator, and not on a physical phone yet. The money is real, so start small. If something breaks on yours, [tell us](https://x.com/twofaced_fun).
 
 ## A round
 
@@ -116,7 +135,7 @@ flowchart TB
 
   subgraph players["Players"]
     direction LR
-    W["Your wallet"] -- "signs once,<br/>sends SOL" --> PK["Your play key"]
+    W["Your wallet<br/>browser or phone app"] -- "signs once,<br/>sends SOL" --> PK["Your play key"]
     C["The crowd<br/>ten players we run"]
   end
 
@@ -128,7 +147,7 @@ flowchart TB
 
   subgraph per["MagicBlock Private Ephemeral Rollup, inside Intel TDX"]
     direction LR
-    T["20 tables<br/>calls are public"]
+    T["40 tables, SOL and SKR<br/>calls are public"]
     B["Sealed bets<br/>only you read yours"]
     G["Game money<br/>+ player records"]
   end
@@ -175,6 +194,9 @@ keeper/    Node service on Railway: opens, locks, settles and pays out every rou
 app/       Vite + React. src/ is the tables, src/landing/ is the three.js town,
            server/ is the Node server (live feed, history in SQLite, stats API, proof files,
            link previews)
+mobile/    The Android app. Expo + React Native, Mobile Wallet Adapter for the wallet, and the play
+           key kept in Android's encrypted storage. It runs the same game code as the site
+           (app/src/lib), so the rules and the money maths are written once
 ```
 
 Program id (mainnet and devnet): `4x7HRa1MZNWkzS7dK1TW9DcJUntCyTHVrXFfWUNvXL2p`
@@ -187,18 +209,27 @@ You need Node 22 or newer.
 cd app
 npm install
 npm run build
-npm test          # 180 tests: play key money maths, stats, history store, API, routing, hostile requests
+npm test          # 262 tests: play key money maths, stats, history store, API, routing, hostile requests
 npm start         # serves the built app and the live feed on :8080
 ```
 
 ```
 cd keeper
 npm install
-npm test          # 99 tests: round decisions, CoinGecko counts and proofs, the watcher, alerts, the crowd's rules
+npm test          # 140 tests: round decisions, CoinGecko counts and proofs, the watcher, alerts, the crowd's rules
 ```
+
+```
+cd mobile
+npm install
+npm test                      # 58 tests: the player engine on a fake chain, the live feed, the bet box, notifications
+npx expo run:android          # needs the Android SDK and JDK 17, builds it onto your phone or emulator
+```
+
+No keys needed for the app. It reaches Solana through our server, so there's nothing secret inside the APK. To try it on an emulator you'll want a wallet that speaks Mobile Wallet Adapter. Solana Mobile's [fake wallet](https://github.com/solana-mobile/mobile-wallet-adapter) does the job.
 
 The keeper needs a keeper key, a CoinGecko key and the network config to actually run rounds, so locally you'll mostly run its tests. The program tests run with `cargo test` inside `program/tests-magicsvm-rs` and need the Solana toolchain.
 
 ## Status
 
-Built for the Solana Foundation Perps and Prediction Markets hackathon (December 2026). The mainnet live beta opened on 7 December with 20 SOL tables: the five markets, four tables each. USDC tables already run on devnet and come to mainnet next. Perps and opinion markets come later, on the same trick: a public claim, a hidden action, then the reveal.
+Built for the Solana Foundation Perps and Prediction Markets hackathon (December 2026). The mainnet live beta opened on 7 December with 20 SOL tables: the five markets, four tables each. 20 SKR tables joined on the 10th and the Android app on the 13th. USDC tables already run on devnet and come to mainnet next. Perps and opinion markets come later, on the same trick: a public claim, a hidden action, then the reveal.

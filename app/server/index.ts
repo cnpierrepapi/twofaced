@@ -288,7 +288,7 @@ http.createServer(guard((req, res) => {
   const target = url.pathname !== '/' && file.startsWith(DIST) && fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(DIST, page)
   if (!fs.existsSync(target)) { res.writeHead(503); return res.end('app not built') }
   const isHtml = target.endsWith('.html')
-  const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': isHtml ? 'no-cache' : url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' }
+  const headers = { 'content-type': MIME[path.extname(target)] ?? 'application/octet-stream', 'cache-control': isHtml || url.pathname === '/app-version.json' ? 'no-cache' : url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' }
   // shared player / round / board links get their own title and preview line; a round link with ?by=<wallet> (and every
   // player link) gets that player's share card as its picture
   const by = url.searchParams.get('by')

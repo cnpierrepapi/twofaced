@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "TWO FACED",
+    "slug": "twofaced",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/tf-icons/icon.png",
+    "scheme": "twofaced",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#08080b",
+        "foregroundImage": "./assets/tf-icons/android-icon-foreground.png",
+        "backgroundImage": "./assets/tf-icons/android-icon-background.png",
+        "monochromeImage": "./assets/tf-icons/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.USE_EXACT_ALARM"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "predictiveBackGestureEnabled": false,
+      "package": "fun.twofaced.app",
+      "versionCode": 1
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-dev-client",
+        {
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
+      "expo-font",
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/tf-icons/splash-icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#08080b"
+        }
+      ],
+      "expo-status-bar",
+      "expo-web-browser",
+      ["expo-notifications", { "icon": "./assets/tf-icons/android-icon-monochrome.png", "color": "#ffcc4d" }],
+      "expo-secure-store",
+      "expo-sharing"
+    ],
+    "experiments": {
+      "reactCompiler": true,
+      "typedRoutes": true
+    },
+    "backgroundColor": "#08080b"
+  }
+}
