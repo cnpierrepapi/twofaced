@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { callCounts, cardAsk, nextStep, openRound, shortSides } from './cards.ts'
+import { aboutTable, callCounts, cardAsk, nextStep, openRound, shortSides } from './cards.ts'
 import { MARKETS } from '../../../app/src/lib/markets.ts'
 
 const round = (o: any): any => ({ slotId: 1, market: 2, currency: 'SOL', status: 'open', lockTs: 1000, players: [], facts: { line: 0 }, ...o })
@@ -26,6 +26,10 @@ test('a card bets on the open round that closes first, in its own currency', () 
   assert.equal(openRound(null, 2, 'SOL', 1), null)
 })
 test('calls are counted by what people said', () => assert.deepEqual(callCounts({ players: [{ call: 1 }, { call: 2 }, { call: 1 }] } as any), [2, 1]))
+test('a market only shows news about bets and call-outs', () => {
+  for (const w of ['place your bluff', 'call LIAR', 'call HONEST']) assert.equal(aboutTable(w), true, w)
+  for (const w of ['add SOL', 'take out SKR', 'send it all to your wallet', 'recover SOL', 'sign in', 'add SOL: arriving']) assert.equal(aboutTable(w), false, w)
+})
 test('the bet button always has a next step', () => {
   assert.equal(nextStep({ wallet: null, signedIn: false, inPlay: null }, 1), 'connect')
   assert.equal(nextStep({ wallet: 'w', signedIn: false, inPlay: null }, 1), 'signin')

@@ -17,7 +17,7 @@ import { C, F, alpha } from '../theme'
 import { SERVER } from '../config'
 import { Anton, Btn, Dim, Expander, K, Mono, T } from './bits'
 import { Mask } from './Mask'
-import { callCounts, cardAsk, championOf, openRound, shortSides } from './cards'
+import { aboutTable, callCounts, cardAsk, championOf, openRound, shortSides } from './cards'
 import { Status } from './Shell'
 import { MarketHistory } from './Stats'
 import { useChrome, useCur } from './Screen'
@@ -231,7 +231,7 @@ export function MarketScreen({ market }: { market: number }) {
         </View>
       )}
       {closing.map((x) => <Closing key={x.slotId} r={x} me={me} />)}
-      {p.busy.kind !== 'idle' && p.signedIn && <Status p={p} />}
+      {p.busy.kind !== 'idle' && p.signedIn && aboutTable(p.busy.what) && <Status p={p} />}
       {r && r.players.length > 0 && <View style={{ marginTop: 20 }}><T style={s.h}>At the table</T><Table r={r} state={state} me={me} now={now} player={p} /></View>}
       {last && <View style={{ marginTop: 24 }}><T style={s.h}>Last result</T><Reveal v={last} state={state} /></View>}
       <MarketHistory market={market} cur={cur} state={state} />

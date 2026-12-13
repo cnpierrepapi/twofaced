@@ -36,6 +36,10 @@ export function callCounts(r: Pick<RoundView, 'players'>): [number, number] {
   return [up, r.players.length - up]
 }
 
+/** Is this status line about the table in front of you? Adding and taking out have their own panel, so a market's page only
+ * shows what happened to a bet or a call-out. */
+export const aboutTable = (what: string) => what === 'place your bluff' || what.startsWith('call ')
+
 /** What the bet button does next. It always does something useful: connect, sign in, add money, or place. */
 export type NextStep = 'connect' | 'signin' | 'add' | 'place'
 export function nextStep(p: { wallet: string | null; signedIn: boolean; inPlay: number | null }, want: number | null): NextStep {
