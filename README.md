@@ -128,6 +128,61 @@ npx tsx src/cg/verify.ts https://app.twofaced.fun/proof/<market>/<sha256>.json.g
 
 It checks the file against its fingerprint and recounts the number with the same rules the keeper uses. The keeper only reports numbers. The program applies the rule and decides who won.
 
+## How CoinGecko API is used
+
+It runs the game. CoinGecko's API asks every question and settles every round. Take it out and there's nothing to bet on, because no price feed knows how many Solana pools were born in the last hour.
+
+| What we ask CoinGecko | What it decides |
+|---|---|
+| `/onchain/pools/megafilter`, Solana pools newest first, page by page until the window is covered | Births next hour, Births next 15 min. We count them all, around 3,000 pools in an hour |
+| the same endpoint with a $100 volume filter and an age band | The $100 club |
+| `/onchain/networks/solana/trending_pools` with `duration=5m`, at the open and again at the close | Crown. The #1 pool is the champion, then we look for it in the top 3 |
+| `/coins/categories`, market caps of `solana-meme-coins` and `ai-agents`, at both ends of the round | Category race |
+| `/simple/price` for `seeker` | The dollar price next to the SKR tables. Display only, it settles nothing |
+
+The over/under lines come from CoinGecko too. Each one is the median of that market's last six counts, plus a half.
+
+Counting a whole hour of launches is about 150 pages. If one page fails we ask for that page again and keep the rest, and every read has a deadline. If CoinGecko can't answer in time the round is void and everyone gets their bet back. That has happened, on 11 Dec, and the refunds went out on their own.
+
+Every answer that settles a round gets saved, fingerprinted and linked ([above](#where-the-numbers-come-from)). So you're not taking our word for what CoinGecko said.
+
+The key lives on the keeper and nowhere else. The site and the phone app get the finished numbers from our server, so there's no CoinGecko key in the APK to dig out. Wherever the data shows up, on the site, in the app and on round pages, it says Powered by CoinGecko API and links back.
+
+In the code: [`keeper/src/cg/`](keeper/src/cg) does all the reading ([`census.ts`](keeper/src/cg/census.ts) counts, [`crown.ts`](keeper/src/cg/crown.ts), [`race.ts`](keeper/src/cg/race.ts), [`prices.ts`](keeper/src/cg/prices.ts)), [`snapshot.ts`](keeper/src/cg/snapshot.ts) seals it, [`verify.ts`](keeper/src/cg/verify.ts) lets you check us.
+
+## How Solana Mobile is used
+
+The app is native Android, Expo and React Native. It started from Solana Mobile's `expo-web3js-minimal` template (`npx solana-mobile create`) and everything past the wallet wiring is ours.
+
+Your wallet app does three jobs, all through Mobile Wallet Adapter:
+
+- connect, so we know your address
+- sign one message. That signature makes your play key, the same one you'd get on the site
+- sign a plain transfer when you add money
+
+That's it. Bets and call-outs are signed by the play key, so you're never bounced out to the wallet in the middle of a five minute round. The play key sits in Android's encrypted storage. Reopen the app and you're still at the table.
+
+The wallet can tell it's really us. The site publishes a [link file](https://app.twofaced.fun/.well-known/assetlinks.json) with the app's signing certificate, so Mobile Wallet Adapter shows TWO FACED as verified.
+
+There are 20 tables played in SKR, Solana Mobile's own token, on mainnet. Same five markets. Bet SKR, win SKR.
+
+And the part a browser tab is bad at: your phone tells you when a round you bet in closes. Tap it and you land on that round, with who was lying.
+
+In the code: [`usePhonePlayer.ts`](mobile/src/player/usePhonePlayer.ts) is the wallet part, [`engine.ts`](mobile/src/player/engine.ts) the play key and the money, [`useRoundAlerts.ts`](mobile/src/live/useRoundAlerts.ts) the notifications, [`assetlinks.ts`](app/server/assetlinks.ts) the link file.
+
+No Seeker? An Android emulator with Solana Mobile's [Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter) runs the whole thing.
+
+## What was built since 1 December
+
+All of it. The first commit is from 3 December.
+
+- 3 to 5 Dec: the program, its settlement maths and tests, the keeper, the site, the town
+- 6 to 7 Dec: the markets move to CoinGecko data, with the proof trail. Mainnet opens that night
+- 7 to 10 Dec: the crowd, market pages, share cards, the SKR tables
+- 9 to 13 Dec: the Android app, from an empty template to the release you can download
+
+The code this stands on isn't ours: Anchor, MagicBlock's rollup and SDK, three.js, Expo and Solana Mobile's template.
+
 ## Under the hood
 
 ```mermaid
@@ -210,8 +265,14 @@ You need Node 22 or newer.
 cd app
 npm install
 npm run build
-npm test          # 262 tests: play key money maths, stats, history store, API, routing, hostile requests
+npm test          # 266 tests: play key money maths, stats, history store, API, routing, hostile requests
 npm start         # serves the built app and the live feed on :8080
+```
+
+Want it showing the real tables? Copy [`.env.example`](.env.example) to `.env` in the main folder and start it like this instead. It works with no keys filled in:
+
+```
+node --env-file=../.env --import tsx server/index.ts
 ```
 
 ```
@@ -223,13 +284,13 @@ npm test          # 140 tests: round decisions, CoinGecko counts and proofs, the
 ```
 cd mobile
 npm install
-npm test                      # 58 tests: the player engine on a fake chain, the live feed, the bet box, notifications
+npm test                      # 57 tests: the player engine on a fake chain, the live feed, the bet box, notifications
 npx expo run:android          # needs the Android SDK and JDK 17, builds it onto your phone or emulator
 ```
 
 No keys needed for the app. It reaches Solana through our server, so there's nothing secret inside the APK. To try it on an emulator you'll want a wallet that speaks Mobile Wallet Adapter. Solana Mobile's [fake wallet](https://github.com/solana-mobile/mobile-wallet-adapter) does the job.
 
-The keeper needs a keeper key, a CoinGecko key and the network config to actually run rounds, so locally you'll mostly run its tests. The program tests run with `cargo test` inside `program/tests-magicsvm-rs` and need the Solana toolchain.
+The keeper needs a keeper key and a CoinGecko key to actually run rounds (both are in `.env.example`), so locally you'll mostly run its tests. The program tests run with `cargo test` inside `program/tests-magicsvm-rs` and need the Solana toolchain.
 
 ## Status
 
