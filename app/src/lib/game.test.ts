@@ -5,8 +5,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Buffer } from 'buffer'
 import { PublicKey } from '@solana/web3.js'
-import { BN } from '@anchor-lang/core'
+import anchor from '@anchor-lang/core' // the whole module: Node 22 can't see BN as a named export, Node 24 can
 import { PROGRAM_ID, coder, decodeBet, decodeReveal, decodeRound, poolPda, slotPda, betPda } from './game.ts'
+
+const { BN } = anchor
 
 const KEY = (n: number) => new PublicKey(Buffer.alloc(32, n))
 const ZERO = new PublicKey(Buffer.alloc(32))

@@ -14,7 +14,7 @@
     "lint:check": "expo lint",
     "start": "expo start",
     "web": "expo start --web",
-    "test": "npx -y tsx --test src/live/*.test.ts src/player/*.test.ts src/ui/*.test.ts"
+    "test": "npx -y tsx --require ./test/shared-code.cjs --test src/live/*.test.ts src/player/*.test.ts src/ui/*.test.ts"
   },
   "displayName": "TWO FACED",
   "description": "The TWO FACED Android app. Expo, Mobile Wallet Adapter, MagicBlock rollup.",
