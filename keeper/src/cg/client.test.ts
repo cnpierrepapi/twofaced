@@ -78,7 +78,8 @@ test("a try that hangs is cut off at the deadline, and no try starts after it", 
   let calls = 0;
   const hang = (_url: string, init: { signal?: AbortSignal }) => new Promise<any>((_, reject) => {
     calls++;
-    init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    const socket = setInterval(() => {}, 1000); // a real hung request keeps Node running; without it Node 22 quits the test early
+    init.signal?.addEventListener("abort", () => { clearInterval(socket); reject(new Error("aborted")); });
   });
   const cg = new CgClient("CG-test", { fetchImpl: hang as any, sleep: noSleep, timeoutMs: 30_000 });
   const t0 = Date.now();
