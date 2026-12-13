@@ -64,7 +64,7 @@ export const LITEPAPER: { title: string; kicker: string; lede: string[]; section
       body: [
         "TWO FACED is one Solana program running on MagicBlock's private ephemeral rollup, inside a TEE: think of a sealed box that runs the code and won't let its operator look inside.",
         "Each table's real bets sit in a private account nobody can read. Your own bet is readable by you and nobody else, us included. The reveal is the program flipping that account from private to public when the round settles.",
-        'The tables stay on the rollup for good, so running a round costs nothing extra. Mainnet has 20 SOL tables: five markets, four tables each. Each market runs on its own clock, from a round every 5 minutes (Crown) to one an hour.',
+        'The tables stay on the rollup for good, so running a round costs nothing extra. Mainnet has 20 SOL tables and 20 SKR tables: five markets, four tables each per currency. Each market runs on its own clock, from a round every 5 minutes (Crown) to one an hour.',
         "Signing in is one wallet message. That signature makes your play key, a game key that holds your game money and signs your bets, so betting and calling people out never open a wallet popup. Same wallet, same play key, every time. Your wallet only ever sends it plain transfers.",
       ],
     },

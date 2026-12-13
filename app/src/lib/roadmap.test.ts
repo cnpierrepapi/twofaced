@@ -16,6 +16,22 @@ test('the upgrade-authority move is dated Q1 2027 and tied to the post-quantum e
   assert.match(up.body, /post-quantum/i)
 })
 
+test('the move off the deploy key is shown as done (13 Dec); only the post-quantum step is left', () => {
+  const up = ROADMAP.find((i) => /upgrade/i.test(i.title))!
+  assert.doesNotMatch(up.title, /off the deploy key/i)
+  assert.doesNotMatch(up.body, /right now the key that deployed/i)
+  assert.match(up.body, /13 December/)
+})
+
+test('mainnet copy counts the SKR tables too (live since 10 Dec)', () => {
+  const usdc = ROADMAP.find((i) => /usdc/i.test(i.title))!
+  assert.match(usdc.body, /20 SOL/)
+  assert.match(usdc.body, /20 SKR/)
+  assert.doesNotMatch(usdc.body, /opens on/i)
+  const any = ROADMAP.find((i) => /any chain/i.test(i.title))!
+  assert.match(any.body, /SOL or SKR/)
+})
+
 test('opinion markets says why following a KOL stops paying here', () => {
   const om = ROADMAP.find((i) => /opinion markets/i.test(i.title))!
   for (const want of [/KOL/, /hidden/i, /HONEST/]) assert.match(om.body, want)

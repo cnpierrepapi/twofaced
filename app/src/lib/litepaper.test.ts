@@ -20,6 +20,7 @@ test('the rules it states are the rules the program runs', () => {
   assert.match(all, /MagicBlock/)
   assert.match(all, /sha256/)
   assert.match(all, /20 SOL tables/)
+  assert.match(all, /20 SKR tables/) // live on mainnet since 10 Dec
 })
 
 test('the call-out example adds up: the whole profit split by bet size, no cap (devnet since 10 Dec)', () => {

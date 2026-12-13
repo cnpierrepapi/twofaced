@@ -7,17 +7,17 @@ export const ROADMAP: RoadmapItem[] = [
   {
     title: 'USDC tables',
     when: 'next',
-    body: 'Mainnet opens on the 20 SOL tables. The USDC set is the same five markets, four tables each, and it already runs on devnet. It comes to mainnet next.',
+    body: 'Mainnet runs 20 SOL tables and 20 SKR tables. The USDC set is the same five markets, four tables each, and it already runs on devnet. It comes to mainnet next.',
   },
   {
-    title: 'Upgrades off the deploy key',
+    title: 'A post-quantum upgrade key',
     when: 'next',
-    body: 'Right now the key that deployed the program can also upgrade it. In Q1 2027 that power moves off the build machine to its own authority, set up for the post-quantum era.',
+    body: "The first half is done. Since 13 December the power to upgrade the program, and to change the game's settings, sits on its own wallet, away from the machine that built it. The second half lands in Q1 2027: an authority set up for the post-quantum era.",
   },
   {
     title: 'Play from any chain',
     when: 'next',
-    body: "Right now you need SOL on Solana to get in. That's going. Send whatever you already hold, on Ethereum, Base, Arbitrum, Bitcoin, Tron and more, to your own deposit address and it turns up as SOL in your game money. Aurora Intents does the swap on the way in. Taking out runs the same road backwards, so winnings can go home to the chain they came from.",
+    body: "Right now you need SOL or SKR on Solana to get in. That's going. Send whatever you already hold, on Ethereum, Base, Arbitrum, Bitcoin, Tron and more, to your own deposit address and it turns up as SOL in your game money. Aurora Intents does the swap on the way in. Taking out runs the same road backwards, so winnings can go home to the chain they came from.",
   },
   {
     title: 'Perps',
