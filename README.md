@@ -28,7 +28,7 @@ Play on the [web](https://app.twofaced.fun) or [your phone](#on-your-phone). It'
 
 ![The tables on app.twofaced.fun: Crown, Births next 15 min and the Category race, each with its countdown, the calls so far and the last result](docs/tables.png)
 
-[twofaced.fun](https://twofaced.fun) is the front door, a little town where everyone walking around is at the tables right now. Tap one to see how honest they've been.
+[twofaced.fun](https://twofaced.fun) is the front door, a little town where the people at the tables walk around. Tap one to see how honest they've been.
 
 ![The town on twofaced.fun: a little 3D city with a signpost for each market and the players walking between them](docs/town.png)
 
@@ -93,7 +93,7 @@ It runs the game. CoinGecko asks every question and settles every round.
 
 | What we ask CoinGecko | What it decides |
 |---|---|
-| `/onchain/pools/megafilter`, Solana pools newest first | Both Births markets. We count every new pool, around 3,000 an hour |
+| `/onchain/pools/megafilter`, Solana pools newest first | Both Births markets. We count every new pool, 2,000 to 3,000 an hour |
 | the same endpoint with a $100 volume filter | The $100 club |
 | `/onchain/networks/solana/trending_pools`, at the open and the close | Crown |
 | `/coins/categories`, at the open and the close | Category race |
@@ -101,7 +101,7 @@ It runs the game. CoinGecko asks every question and settles every round.
 
 The over/under line is the median of a market's last six counts plus a half, so a round can't tie.
 
-An hour of launches is about 150 pages. If one fails we ask for that page again until a deadline. Miss the deadline and the round is refunded.
+An hour of launches is more than 100 pages. If one fails we ask for that page again until a deadline. Miss the deadline and the round is refunded.
 
 You don't have to take our word for a result. The exact answer is saved, its sha256 goes on the round and into a Solana memo, and every result has a "check it" link. Recount any of them:
 
