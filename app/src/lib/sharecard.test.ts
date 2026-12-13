@@ -8,7 +8,7 @@ import type { RevealView } from './game.ts'
 
 const A = 'Hp4U9fhuq5ib7TqSsRMAS1qH3uzsFCJxY7kFAtwjHZ48'
 const B = '8SjYNGpVKhuW8xr9aE1sJqKcU7zH9Hk4tq2GmKkQx3Rz'
-const C = 'Dzmxk2qJFjEeFEc7gLvsEC9uWdbjWAiLcRS7GHXLVF9s'
+const C = '4LcUop4Pz8FV5CV4BrK8SHqNwbDGxQHyAH3ujqcZyNUo'
 const D = '76FqL1WPXw6p2T1VDvt1KfQd9UaLsqJ8s6fTu8dT2kGw'
 const facts = { line: 0, subject: null, lockA: 0, lockB: 0, closeA: 0, closeB: 0, closeTop: [], hashes: { open: null, lock: null, close: null }, voidReason: 0 }
 const p = (wallet: string, call: number, realSide: number, amount: number, payout: number, challenges: { target: number; saysLie: boolean }[] = [], right: boolean[] = [], moved: number[] = []) =>
