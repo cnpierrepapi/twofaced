@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <meta name="theme-color" content="#08080b" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>TWO FACED · Approve the new game admin</title>
+  </head>
+  <body>
+    <main id="approve">
+      <header><b>TWO FACED</b><span id="net"></span></header>
+      <h1 id="title">Checking the game</h1>
+      <p id="lead" aria-live="polite">Reading who runs it right now.</p>
+      <section id="facts" hidden></section>
+      <section id="handoff" hidden>
+        <textarea id="text" readonly rows="5" aria-label="Signed approval text"></textarea>
+      </section>
+      <footer>
+        <p id="status" role="status"></p>
+        <button id="go" type="button" hidden></button>
+        <a id="open" hidden></a>
+      </footer>
+    </main>
+    <noscript>This page needs JavaScript.</noscript>
+    <script type="module" src="/src/approve.ts"></script>
+  </body>
+</html>
