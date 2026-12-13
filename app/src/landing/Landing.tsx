@@ -7,6 +7,7 @@ import { recordOf } from '../lib/record'
 import { Guide } from '../Help'
 import { X_URL, heroTagParts, netTag } from '../lib/beta'
 import { PauseNotice } from '../PauseNotice'
+import { AndroidApp } from './AndroidApp'
 import { createCity, SEATS, type City } from './city'
 import { KIND_NAME, kindFor } from './characters'
 
@@ -122,6 +123,7 @@ export function Landing() {
         <p id="lp-desc" className={`lp-desc ${more ? 'open' : ''}`}>Your call goes out to the whole table. Your real bet stays sealed until the round ends. Read the table right and you take the liars' winnings.</p>
         <div className="lp-cta">
           <a className="lp-launch big" href={appUrl()}>Launch app</a>
+          <AndroidApp />
           <span className="lp-note">Everyone walking around down there is a real player at the tables right now. Tap one to see how honest they've been.</span>
         </div>
         <div className="lp-sub">

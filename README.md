@@ -50,9 +50,10 @@ There's an Android app now. Same tables, same money, same players. It opens stra
 
 **[Download the APK](https://github.com/cnpierrepapi/twofaced/releases/latest/download/twofaced.apk)** (41 MB, Android 7 and up), or see the [release notes](https://github.com/cnpierrepapi/twofaced/releases/latest).
 
-1. Open the file. Android asks if your browser can install apps, because this one comes from us and not the Play Store. Allow it and tap Install.
-2. Have a Solana wallet app on the same phone. The app talks to it through Solana Mobile's Mobile Wallet Adapter.
-3. Connect, sign one message, and you're at the tables.
+1. Chrome will say the file might be harmful. It says that about any app file from outside the Play Store. Tap Download anyway.
+2. Open the file. Android asks if your browser can install apps. Allow it and tap Install.
+3. Have a Solana wallet app on the same phone. The app talks to it through Solana Mobile's Mobile Wallet Adapter.
+4. Connect, sign one message, and you're at the tables.
 
 It can also tell you when a round you bet in closes. Your phone sets that one by itself, so there's no push server and we never see it.
 
