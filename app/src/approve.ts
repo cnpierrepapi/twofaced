@@ -1,7 +1,8 @@
-// The phone's side of an admin move: shows what changes, asks the new admin's wallet to sign, sends it, and checks the
-// result on chain. The rules live in lib/adminmove.ts; the plan (public data only) is /approve.json.
-import { Connection, NonceAccount, PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js'
-import { afterWallet, readPlan, type ConfigView, type MovePlan } from './lib/adminmove.ts'
+// The phone's side of an admin move: shows what changes, asks the new admin's wallet to sign, hands it to the old
+// admin's side to finish (/api/approve), and checks the result on chain. The rules live in lib/adminmove.ts; the plan (public data only) is /approve.json.
+import { Buffer } from 'buffer'
+import { Connection, PublicKey, VersionedTransaction, type Transaction } from '@solana/web3.js'
+import { buildMove, checkSigned, moveBytes, readPlan, type ConfigView, type MovePlan } from './lib/adminmove.ts'
 import { coder, configPda } from './lib/game.ts'
 import './approve.css'
 
@@ -54,9 +55,8 @@ async function check(): Promise<void> {
     $('net').textContent = plan.network === 'mainnet' ? 'MAINNET' : 'DEVNET TEST'
     const r = readPlan(plan, await liveConfig())
     if (r.state === 'done') return done()
-    if (r.state === 'bad') { head('Do not approve this', `The approval file is damaged: ${r.why}.`); return button(null) }
-    const n = r.state === 'ready' ? await conn.getAccountInfo(new PublicKey(plan.nonceAccount), 'confirmed') : null
-    if (r.state === 'stale' || !n || NonceAccount.fromAccountData(n.data).nonce !== plan.nonce) { head('This approval is out of date', 'The game changed after it was made. Ask for a new one.'); return button(null) }
+    if (r.state === 'bad') { head('Do not approve this', 'The approval file is damaged.'); return button(null) }
+    if (r.state === 'stale') { head('This approval is out of date', 'The game changed after it was made. Ask for a new one.'); return button(null) }
     facts(r)
     head('Make your wallet the game admin', 'One approval in Phantom moves control of the game to you.')
     const w = wallet()
@@ -89,46 +89,37 @@ async function connect(w: Wallet) {
 
 async function approve(w: Wallet) {
   const retry = (text: string) => { status(text, 'bad'); button('Approve in Phantom', () => void approve(w)) }
+  $('handoff').hidden = true
   button('Checking it will work', undefined, true); status('')
-  const bytes = Uint8Array.from(atob(plan.tx), (c) => c.charCodeAt(0))
+  let tx: Transaction
   try {
+    const { listening } = await (await fetch('/api/approve', { cache: 'no-store' })).json()
+    if (!listening) return retry('The old key is not ready to finish this yet. Ask for it to be started, then try again.')
+    const bytes = moveBytes(plan, (await conn.getLatestBlockhash('confirmed')).blockhash)
     const sim = await conn.simulateTransaction(VersionedTransaction.deserialize(bytes), { sigVerify: false })
     if (sim.value.err) {
       const have = await conn.getBalance(new PublicKey(plan.newAdmin), 'confirmed')
       return retry(have < 1_500_000 ? 'Your wallet needs at least 0.0015 SOL for this. Add a little, then try again.' : 'The test run failed, so it was not sent to Phantom. Nothing was changed.')
     }
+    tx = buildMove(plan, (await conn.getLatestBlockhash('confirmed')).blockhash)
   } catch { return retry('The network did not answer. Nothing was changed.') }
   let signed: Uint8Array
   try {
-    button('Waiting for Phantom', undefined, true); status('Phantom will show one approval.')
-    signed = (await w.signTransaction(Transaction.from(bytes))).serialize({ requireAllSignatures: false, verifySignatures: false })
+    button('Waiting for Phantom', undefined, true); status('Approve within about 45 seconds. If it takes longer, you can just try again.')
+    signed = new Uint8Array((await w.signTransaction(tx)).serialize({ requireAllSignatures: false, verifySignatures: false }))
   } catch (e: any) { return retry(e?.code === 4001 ? 'You declined. Nothing was changed.' : 'Phantom did not sign it. Nothing was changed.') }
-  const r = afterWallet(plan, signed)
-  if (r.kind === 'refused') return retry(`What came back is not this approval (${r.why}), so it was not sent. Nothing was changed.`)
-  if (r.kind === 'changed') {
-    head('One more step', 'Phantom added its own safety check, so the old key has to sign this version too. Copy the text and send it to be finished.')
-    $<HTMLTextAreaElement>('text').value = r.text; $('handoff').hidden = false; $('facts').hidden = true; scrollTo(0, 0)
-    status('Signed by you. Not sent yet, nothing has changed. This page updates when it is done.')
-    button('Copy the text', () => void copy())
-    const copy = async () => {
-      try { await navigator.clipboard.writeText(r.text) } catch { const t = $<HTMLTextAreaElement>('text'); t.focus(); t.select(); document.execCommand('copy') }
-      go.textContent = 'Copied. Tap to copy again'
-    }
-    return void watch(3600)
+  const r = checkSigned(plan, signed)
+  if (!r.ok) {
+    $<HTMLTextAreaElement>('text').value = `${r.why} | ${r.shape}`; $('handoff').hidden = false
+    return retry('What came back is not this approval, so it was not sent. Nothing was changed. The details are in the box above.')
   }
   try {
-    button('Sending', undefined, true); status('Sending it to Solana.')
-    const sig = await conn.sendRawTransaction(r.raw)
-    button('Confirming', undefined, true); status('Sent. Waiting for Solana to confirm.')
-    for (let i = 0; i < 60; i++) {
-      const s = (await conn.getSignatureStatuses([sig])).value[0]
-      if (s?.err) return retry('Solana refused it. Nothing was changed.')
-      if (s && s.confirmationStatus !== 'processed') break
-      await sleep(1000)
-    }
-    if (await watch(20)) return
-  } catch { if (await watch(5)) return }
-  status('No confirmation yet. Check again before approving a second time.', 'bad')
+    button('Finishing', undefined, true); status('Signed. The old key is checking and signing it now.')
+    const put = await fetch('/api/approve', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tx: Buffer.from(signed).toString('base64') }) })
+    if (!put.ok) return retry('It could not be handed over. Nothing was changed.')
+  } catch { return retry('The network did not answer. Nothing was changed.') }
+  if (await watch(45)) return
+  status('It did not go through in time. Check again before approving a second time.', 'bad')
   button('Check again', () => void check())
 }
 
@@ -136,7 +127,7 @@ async function approve(w: Wallet) {
 async function watch(tries: number): Promise<boolean> {
   for (let i = 0; i < tries; i++) {
     try { if (readPlan(plan, await liveConfig()).state === 'done') { done(); return true } } catch { /* try again */ }
-    await sleep(tries > 100 ? 4000 : 1500)
+    await sleep(1500)
   }
   return false
 }

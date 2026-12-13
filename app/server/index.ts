@@ -30,12 +30,14 @@ import { StatsApi } from './statsapi.ts'
 import { injectMeta, metaFor, robotsTxt, sitemapXml } from './og.ts'
 import { ASSETLINKS_PATH, assetLinksJson } from './assetlinks.ts'
 import { CardService } from './card.ts'
+import { MoveBox, type MovePlan } from '../src/lib/adminmove.ts'
 
 const feedSeats = new ConnLimiter(8, 2000) // live-feed connections: per visitor, total
 const claimRate = new RateLimiter(10, 60_000) // handle claims per visitor per minute
 const dripRate = new RateLimiter(5, 60_000) // drip asks per visitor per minute (the drip's own limits are per day)
 const statsRate = new RateLimiter(120, 60_000) // stats pages per visitor per minute
 const exportRate = new RateLimiter(20, 60_000) // data exports per visitor per minute
+const approveRate = new RateLimiter(180, 60_000) // admin move calls per visitor per minute (the old admin's side asks every second)
 
 const NETWORK = (process.env.NETWORK || 'devnet') as Network
 /** The tables this network runs (mainnet: the 20 SOL tables, 7 Dec; USDC tables are on the roadmap). */
@@ -47,6 +49,8 @@ const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data')
 const DIST = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'dist')
 const tee = new Connection(ENDPOINTS[NETWORK].tee, 'confirmed')
 fs.mkdirSync(DATA_DIR, { recursive: true })
+// an admin move waiting for the phone (approve.html); no file = the mailbox is closed
+const moveBox = new MoveBox((() => { try { return JSON.parse(fs.readFileSync(path.join(DIST, 'approve.json'), 'utf8')) as MovePlan } catch { return null } })())
 // History files per network and season. Season 3 on devnet = the CoinGecko tables (7 Dec, 40 fresh tables that count
 // rounds from 1 again), so the season 1-2 files (price rounds) would clash. They stay on the volume untouched.
 // Mainnet starts its own files.
@@ -221,6 +225,22 @@ http.createServer(guard((req, res) => {
       let wallet = ''
       try { wallet = String(JSON.parse(body).wallet ?? '') } catch { /* bad body */ }
       void drip.give(wallet, ip).then((r) => out(r.ok ? 200 : r.reason === 'error' ? 502 : 200, r)).catch(() => out(500, { ok: false, reason: 'error', message: "Couldn't send test SOL right now. Try again in a minute." }))
+    })
+    return
+  }
+  // the admin move's mailbox (lib/adminmove.ts): the phone posts its signed half, the old admin's side collects it
+  if (url.pathname === '/api/approve' || url.pathname === '/api/approve/next') {
+    const out = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)) }
+    if (!approveRate.allow(ip)) return out(429, { ok: false, why: 'TOO_MANY' })
+    if (url.pathname === '/api/approve/next') return out(200, { tx: moveBox.take(Date.now()) })
+    if (req.method !== 'POST') return out(200, { listening: moveBox.listening(Date.now()) })
+    let body = ''
+    req.on('data', (c) => { body += c; if (body.length > 2048) req.destroy() })
+    req.on('end', () => {
+      let tx: unknown = null
+      try { tx = JSON.parse(body).tx } catch { /* bad body */ }
+      const r = moveBox.put(tx, Date.now())
+      out(r.ok ? 200 : 400, r)
     })
     return
   }

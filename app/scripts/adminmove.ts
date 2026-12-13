@@ -1,17 +1,17 @@
 // This side of an admin move (src/lib/adminmove.ts has the rules, approve.html is the phone's side).
 //   NETWORK=devnet npx tsx scripts/adminmove.ts status
-//   NETWORK=devnet NEW_ADMIN=<address> OUT=<file> npx tsx scripts/adminmove.ts prepare   makes the nonce, writes the plan
-//   PLAN=<file> TEXT=<file> npx tsx scripts/adminmove.ts cosign [--send]                  only if the wallet changed it
-//   PLAN=<file> TO=<address> npx tsx scripts/adminmove.ts cleanup                         nonce rent + what is left -> TO
+//   NETWORK=devnet NEW_ADMIN=<address> OUT=<file> npx tsx scripts/adminmove.ts prepare    writes the plan (public facts)
+//   PLAN=<file> SITE=https://app.twofaced.fun npx tsx scripts/adminmove.ts listen         waits for the phone, checks, signs, sends
+//   NETWORK=devnet TO=<address> [NONCE=<account>] npx tsx scripts/adminmove.ts cleanup    what is left on the old key -> TO
 // ADMIN_KEY = the current admin's key file (default: the deployer in WSL). No key material is ever printed.
 import fs from 'node:fs'
-import { Connection, Keypair, NONCE_ACCOUNT_LENGTH, NonceAccount, PublicKey, SystemProgram, Transaction, VersionedTransaction } from '@solana/web3.js'
-import { cosign, makePlan, readPlan, type ConfigView, type MovePlan } from '../src/lib/adminmove.ts'
+import { Connection, Keypair, PublicKey, SystemProgram, Transaction, VersionedTransaction } from '@solana/web3.js'
+import { cosign, makePlan, moveBytes, readPlan, type ConfigView, type MovePlan } from '../src/lib/adminmove.ts'
 import { ENDPOINTS, coder, configPda, type Network } from '../src/lib/game.ts'
 
-const cmd = process.argv[2], SEND = process.argv.includes('--send')
+const cmd = process.argv[2]
 const plan = (): MovePlan => JSON.parse(fs.readFileSync(process.env.PLAN ?? '', 'utf8'))
-const network = (cmd === 'cosign' || cmd === 'cleanup' ? plan().network : process.env.NETWORK) as Network
+const network = (cmd === 'listen' ? plan().network : process.env.NETWORK) as Network
 if (network !== 'devnet' && network !== 'mainnet') throw new Error('NETWORK must be devnet or mainnet')
 const conn = new Connection(process.env.BASE_RPC_URL || ENDPOINTS[network].base, 'confirmed')
 const adminKey = () => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(process.env.ADMIN_KEY || '//wsl.localhost/Ubuntu-24.04/root/.config/solana/id.json', 'utf8'))))
@@ -37,50 +37,62 @@ async function sendOwn(tx: Transaction, key: Keypair): Promise<void> {
 }
 
 async function prepare() {
-  const key = adminKey(), newAdmin = new PublicKey(process.env.NEW_ADMIN ?? ''), out = process.env.OUT
+  const newAdmin = new PublicKey(process.env.NEW_ADMIN ?? ''), out = process.env.OUT, cfg = await liveConfig()
   if (!out) throw new Error('OUT is needed')
-  const cfg = await liveConfig()
   console.log(network, 'now:', show(cfg))
-  if (!cfg?.admin.equals(key.publicKey)) throw new Error('NOT_ADMIN: this key is not the admin')
+  if (!cfg?.admin.equals(adminKey().publicKey)) throw new Error('NOT_ADMIN: this key is not the admin')
   if (!PublicKey.isOnCurve(newAdmin.toBytes())) throw new Error('NEW_ADMIN is not a wallet')
-  const seed = `tfmove${Math.floor(Date.now() / 1000)}`
-  const nonceAccount = await PublicKey.createWithSeed(key.publicKey, seed, SystemProgram.programId)
-  const rent = await conn.getMinimumBalanceForRentExemption(NONCE_ACCOUNT_LENGTH)
-  await sendOwn(SystemProgram.createNonceAccount({ fromPubkey: key.publicKey, basePubkey: key.publicKey, seed, noncePubkey: nonceAccount, authorizedPubkey: key.publicKey, lamports: rent }) as Transaction, key)
-  const info = await conn.getAccountInfo(nonceAccount, 'confirmed')
-  const nonce = NonceAccount.fromAccountData(info!.data).nonce
-  const p = makePlan({ network, cfg, newAdmin, nonceAccount, nonce }, key)
-  if (readPlan(p, await liveConfig()).state !== 'ready') throw new Error('the plan does not read back as ready')
-  const have = await conn.getBalance(newAdmin, 'confirmed')
-  const sim = await conn.simulateTransaction(VersionedTransaction.deserialize(Buffer.from(p.tx, 'base64')), { sigVerify: false })
-  console.log('new admin wallet has', have / 1e9, 'SOL; simulation:', sim.value.err ? `FAILED ${JSON.stringify(sim.value.err)}\n${(sim.value.logs ?? []).slice(-6).join('\n')}` : `ok, ${sim.value.unitsConsumed} units`)
-  fs.writeFileSync(out, JSON.stringify(p, null, 1))
+  const p = makePlan(network, cfg, newAdmin)
+  const sim = await conn.simulateTransaction(VersionedTransaction.deserialize(moveBytes(p, (await conn.getLatestBlockhash('confirmed')).blockhash)), { sigVerify: false })
+  console.log('new admin wallet has', await conn.getBalance(newAdmin, 'confirmed') / 1e9, 'SOL; simulation:', sim.value.err ? `FAILED ${JSON.stringify(sim.value.err)}` : `ok, ${sim.value.unitsConsumed} units`)
+  fs.writeFileSync(out, JSON.stringify(p, null, 1) + '\n')
   console.log('plan written to', out)
+}
+
+async function listen() {
+  const p = plan(), key = adminKey(), site = process.env.SITE, until = Date.now() + Number(process.env.MINUTES ?? 60) * 60_000
+  if (!site) throw new Error('SITE is needed')
+  const ready = async () => { const c = await liveConfig(); return { c, state: readPlan(p, c).state } }
+  const first = await ready()
+  if (first.state !== 'ready' || key.publicKey.toBase58() !== p.oldAdmin) throw new Error(`can't start: plan is ${first.state}`)
+  console.log(`listening on ${site}: ${p.oldAdmin} -> ${p.newAdmin} (${network})`)
+  let seen = ''
+  while (Date.now() < until) {
+    let tx: string | null = null
+    try { tx = (await (await fetch(`${site}/api/approve/next`, { signal: AbortSignal.timeout(10_000) })).json()).tx } catch { /* the site did not answer: ask again */ }
+    if (tx && tx !== seen) {
+      seen = tx
+      try {
+        const raw = cosign(p, new Uint8Array(Buffer.from(tx, 'base64')), key)
+        const now = await ready()
+        if (now.state !== 'ready') throw new Error(`the plan is ${now.state}`)
+        const sim = await conn.simulateTransaction(VersionedTransaction.deserialize(raw), { sigVerify: true })
+        if (sim.value.err) throw new Error(`the trial run failed: ${JSON.stringify(sim.value.err)}`)
+        console.log('checked and signed, sending')
+        await confirm(await conn.sendRawTransaction(raw, { maxRetries: 10 }))
+      } catch (e: any) { console.log('NOT SENT or not confirmed:', `${e?.message ?? e}`.split('\n')[0]) }
+      const end = await ready()
+      if (end.state === 'done') return console.log('DONE.', network, 'now:', show(end.c))
+    }
+    await new Promise((r) => setTimeout(r, 1000))
+  }
+  console.log('stopped: nobody approved in time, nothing was changed')
 }
 
 async function main() {
   if (cmd === 'status') return console.log(network, show(await liveConfig()))
   if (cmd === 'prepare') return prepare()
-  if (cmd === 'cosign') {
-    const p = plan(), live = readPlan(p, await liveConfig())
-    if (live.state !== 'ready') throw new Error(`plan is ${live.state}`)
-    const raw = cosign(p, fs.readFileSync(process.env.TEXT ?? '', 'utf8'), adminKey())
-    const sim = await conn.simulateTransaction(VersionedTransaction.deserialize(raw), { sigVerify: true })
-    console.log('checked and signed; simulation:', sim.value.err ? `FAILED ${JSON.stringify(sim.value.err)}` : 'ok')
-    if (sim.value.err || !SEND) return
-    await confirm(await conn.sendRawTransaction(raw))
-    return console.log(network, 'now:', show(await liveConfig()))
-  }
+  if (cmd === 'listen') return listen()
   if (cmd === 'cleanup') {
-    const p = plan(), key = adminKey(), to = new PublicKey(process.env.TO ?? ''), nonceKey = new PublicKey(p.nonceAccount)
-    const n = await conn.getAccountInfo(nonceKey, 'confirmed')
-    if (n) await sendOwn(new Transaction().add(SystemProgram.nonceWithdraw({ noncePubkey: nonceKey, authorizedPubkey: key.publicKey, toPubkey: key.publicKey, lamports: n.lamports })), key)
-    if (process.env.KEEP_REST !== '1') {
-      const left = await conn.getBalance(key.publicKey, 'confirmed')
-      if (left > 5000) await sendOwn(new Transaction().add(SystemProgram.transfer({ fromPubkey: key.publicKey, toPubkey: to, lamports: left - 5000 })), key)
+    const key = adminKey(), to = new PublicKey(process.env.TO ?? '')
+    if (process.env.NONCE) {
+      const nonceKey = new PublicKey(process.env.NONCE), n = await conn.getAccountInfo(nonceKey, 'confirmed')
+      if (n) await sendOwn(new Transaction().add(SystemProgram.nonceWithdraw({ noncePubkey: nonceKey, authorizedPubkey: key.publicKey, toPubkey: key.publicKey, lamports: n.lamports })), key)
     }
-    return console.log('cleaned up')
+    const left = await conn.getBalance(key.publicKey, 'confirmed')
+    if (left > 5000) await sendOwn(new Transaction().add(SystemProgram.transfer({ fromPubkey: key.publicKey, toPubkey: to, lamports: left - 5000 })), key)
+    return console.log('cleaned up,', (left - 5000) / 1e9, 'SOL sent')
   }
-  throw new Error('status | prepare | cosign | cleanup')
+  throw new Error('status | prepare | listen | cleanup')
 }
 main().catch((e) => { console.error('STOPPED:', e?.message ?? e); process.exit(1) })

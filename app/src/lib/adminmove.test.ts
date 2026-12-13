@@ -1,162 +1,163 @@
 // Tests first (13 Dec): moving the game's admin to another wallet. The program has no "set admin" instruction: the old
 // admin closes the config and the new admin makes it again, both in ONE transaction with two signatures. The new admin's
-// wallet signs first and may add its own safety checks, so every changed transaction is looked at before it counts.
+// wallet signs first and may put its own instructions anywhere (Phantom puts some in FRONT, seen live 13 Dec), so every
+// transaction is looked at before the old admin signs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Buffer } from 'buffer'
-import { ComputeBudgetProgram, Keypair, NONCE_ACCOUNT_LENGTH, PublicKey, SystemProgram, Transaction, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
+import { ComputeBudgetProgram, Keypair, SystemProgram, Transaction, TransactionInstruction, VersionedTransaction } from '@solana/web3.js'
 import nacl from 'tweetnacl'
-import { LIGHTHOUSE, afterWallet, buildMove, cosign, makePlan, readPlan, toText, fromText, type ConfigView } from './adminmove.ts'
+import { LIGHTHOUSE, MoveBox, buildMove, checkSigned, cosign, makePlan, readPlan, type ConfigView } from './adminmove.ts'
 import { IDL, PROGRAM_ID, configPda } from './game.ts'
 
 const oldAdmin = Keypair.generate(), phone = Keypair.generate(), stranger = Keypair.generate()
-const nonceAccount = Keypair.generate().publicKey
-const nonce = Keypair.generate().publicKey.toBase58()
+const blockhash = Keypair.generate().publicKey.toBase58()
 const cfg: ConfigView = { admin: oldAdmin.publicKey, keeper: Keypair.generate().publicKey, treasury: Keypair.generate().publicKey, fee_bps: 300 }
+const plan = makePlan('devnet', cfg, phone.publicKey)
 const disc = (name: string) => Buffer.from(IDL.instructions.find((i: any) => i.name === name).discriminator)
-const input = { network: 'devnet' as const, cfg, newAdmin: phone.publicKey, nonceAccount, nonce }
-const plan = () => makePlan(input, oldAdmin)
-const unsigned = (p = plan()) => Transaction.from(Buffer.from(p.tx, 'base64'))
-/** What a wallet hands back: the transaction signed by `who` only. `edit` = what the wallet changed before signing. */
-const walletSigns = (who = phone, edit?: (t: Transaction) => void, p = plan()) => {
-  const t = unsigned(p)
-  if (edit) { edit(t); (t as any)._message = undefined; (t as any)._json = undefined }
-  t.partialSign(who)
+const CLOSE = 2, INIT = 3
+const walletSigns = (who = phone, edit?: (t: Transaction) => void) => {
+  const t = buildMove(plan, blockhash); edit?.(t); t.partialSign(who)
   return new Uint8Array(t.serialize({ requireAllSignatures: false, verifySignatures: false }))
 }
-const guardIx = () => new TransactionInstruction({ programId: LIGHTHOUSE, keys: [{ pubkey: phone.publicKey, isSigner: false, isWritable: false }], data: Buffer.from([5, 1, 2]) })
+const guardIx = () => new TransactionInstruction({ programId: LIGHTHOUSE, keys: [{ pubkey: phone.publicKey, isSigner: true, isWritable: false }], data: Buffer.from([5, 1, 2]) })
+const price = (n: number) => ComputeBudgetProgram.setComputeUnitPrice({ microLamports: n })
 const validSigs = (raw: Uint8Array) => {
   const t = VersionedTransaction.deserialize(raw), m = t.message.serialize()
   return t.signatures.map((s, i) => nacl.sign.detached.verify(m, s, t.message.staticAccountKeys[i].toBytes()))
 }
+const why = (raw: Uint8Array) => { const r = checkSigned(plan, raw); return r.ok ? 'ok' : r.why }
 
-test('the move = nonce, compute limits, close_config by the old admin, init_config by the new one; nothing else', () => {
-  const t = buildMove(input)
-  assert.equal(t.instructions.length, 5)
-  const [adv, , , close, init] = t.instructions
-  assert.ok(adv.programId.equals(SystemProgram.programId) && adv.data.readUInt32LE(0) === 4, 'the nonce goes first or it does not count')
-  assert.ok(adv.keys[0].pubkey.equals(nonceAccount) && adv.keys[2].pubkey.equals(oldAdmin.publicKey))
+test('the move = compute settings, close_config by the old admin, init_config by the new one; nothing else, no transfers', () => {
+  const t = buildMove(plan, blockhash)
+  assert.equal(t.instructions.length, 4)
+  const close = t.instructions[CLOSE], init = t.instructions[INIT]
+  assert.ok(t.instructions.slice(0, 2).every((i) => i.programId.equals(ComputeBudgetProgram.programId)))
+  assert.ok([close, init].every((i) => i.programId.equals(PROGRAM_ID)))
   assert.deepEqual(close.data, disc('close_config'))
   assert.ok(close.keys[0].pubkey.equals(oldAdmin.publicKey) && close.keys[0].isSigner && close.keys[1].pubkey.equals(configPda))
   assert.deepEqual(init.data.subarray(0, 8), disc('init_config'))
   assert.ok(init.keys[0].pubkey.equals(phone.publicKey) && init.keys[0].isSigner)
-  assert.ok(t.feePayer!.equals(phone.publicKey))
-  assert.equal(t.recentBlockhash, nonce)
-  assert.ok([close, init].every((i) => i.programId.equals(PROGRAM_ID)))
+  assert.ok(t.feePayer!.equals(phone.publicKey) && t.recentBlockhash === blockhash)
 })
 
 test('keeper, fee wallet and fee are carried over exactly', () => {
-  const init = buildMove(input).instructions[4]
+  const init = buildMove(plan, blockhash).instructions[INIT]
   assert.ok(init.keys[2].pubkey.equals(cfg.keeper) && init.keys[3].pubkey.equals(cfg.treasury))
   assert.equal(init.data.readUInt16LE(8), 300)
 })
 
-test('no SOL or token transfer is in there', () => {
-  for (const i of buildMove(input).instructions) if (i.programId.equals(SystemProgram.programId)) assert.equal(i.data.readUInt32LE(0), 4)
+test('refused: no config, or already the admin', () => {
+  assert.throws(() => makePlan('devnet', null, phone.publicKey), /NO_CONFIG/)
+  assert.throws(() => makePlan('devnet', cfg, oldAdmin.publicKey), /SAME/)
 })
 
-test('refused: no config, already the admin, or the wrong key on this side', () => {
-  assert.throws(() => buildMove({ ...input, cfg: null }), /NO_CONFIG/)
-  assert.throws(() => buildMove({ ...input, newAdmin: oldAdmin.publicKey }), /SAME/)
-  assert.throws(() => makePlan(input, stranger), /NOT_ADMIN/)
-})
-
-test('the plan carries no secret key, and its signature is the old admin\'s', () => {
-  const p = plan(), s = JSON.stringify(p)
-  assert.ok(!s.includes(Buffer.from(oldAdmin.secretKey).toString('base64')) && !s.includes(JSON.stringify(Array.from(oldAdmin.secretKey))))
-  const m = unsigned(p).serializeMessage()
-  assert.ok(nacl.sign.detached.verify(m, Buffer.from(p.oldSignature, 'base64'), oldAdmin.publicKey.toBytes()))
-})
-
-test('the page gets the transaction with no signature on it, so the wallet signs first', () => {
-  assert.ok(unsigned().signatures.every((s) => s.signature === null))
-})
-
-test('reading the plan: ready when it matches the live config, and it says who changes to whom', () => {
-  const r = readPlan(plan(), cfg)
+test('reading the plan: ready, done, stale or unreadable', () => {
+  const r = readPlan(plan, cfg)
   assert.equal(r.state, 'ready')
-  if (r.state !== 'ready') return
-  assert.equal(r.from, oldAdmin.publicKey.toBase58()); assert.equal(r.to, phone.publicKey.toBase58())
-  assert.equal(r.keeper, cfg.keeper.toBase58()); assert.equal(r.treasury, cfg.treasury.toBase58()); assert.equal(r.feePercent, 3)
-})
-
-test('reading the plan: done once the new admin is in charge', () => {
-  assert.equal(readPlan(plan(), { ...cfg, admin: phone.publicKey }).state, 'done')
-})
-
-test('reading the plan: stale when the live keeper, fee wallet, fee or admin is not what the plan was made from', () => {
+  if (r.state === 'ready') assert.deepEqual([r.from, r.to, r.keeper, r.treasury, r.feePercent], [oldAdmin.publicKey.toBase58(), phone.publicKey.toBase58(), cfg.keeper.toBase58(), cfg.treasury.toBase58(), 3])
+  assert.equal(readPlan(plan, { ...cfg, admin: phone.publicKey }).state, 'done')
   const x = stranger.publicKey
-  for (const c of [{ ...cfg, keeper: x }, { ...cfg, treasury: x }, { ...cfg, fee_bps: 301 }, { ...cfg, admin: x }, null]) assert.equal(readPlan(plan(), c).state, 'stale')
+  for (const c of [{ ...cfg, keeper: x }, { ...cfg, treasury: x }, { ...cfg, fee_bps: 301 }, { ...cfg, admin: x }, { ...cfg, admin: phone.publicKey, keeper: x }, null]) assert.equal(readPlan(plan, c).state, 'stale')
+  assert.equal(readPlan({ ...plan, newAdmin: 'nope' }, cfg).state, 'bad')
 })
 
-test('reading the plan: a tampered plan file is refused', () => {
-  const p = plan()
-  assert.equal(readPlan({ ...p, newAdmin: stranger.publicKey.toBase58() }, cfg).state, 'bad')
-  assert.equal(readPlan({ ...p, oldSignature: Buffer.alloc(64).toString('base64') }, cfg).state, 'bad')
-  assert.equal(readPlan({ ...p, tx: 'AAAA' }, cfg).state, 'bad')
-  const other = makePlan({ ...input, cfg: { ...cfg, treasury: stranger.publicKey } }, oldAdmin)
-  assert.equal(readPlan({ ...p, tx: other.tx }, cfg).state, 'bad')
+test('wallet signed it: passes, and the old admin\'s signature completes it', () => {
+  const raw = walletSigns()
+  assert.equal(why(raw), 'ok')
+  assert.deepEqual(validSigs(cosign(plan, raw, oldAdmin)), [true, true])
+  assert.throws(() => cosign(plan, raw, stranger), /NOT_ADMIN/)
 })
 
-test('wallet signed it unchanged: both signatures are on, ready to send', () => {
-  const p = plan(), r = afterWallet(p, walletSigns(phone, undefined, p))
-  assert.equal(r.kind, 'ready')
-  if (r.kind === 'ready') assert.deepEqual(validSigs(r.raw), [true, true])
+test('wallet put its own compute settings and safety checks in front, between and after: still passes (what Phantom did live)', () => {
+  const edits: ((t: Transaction) => void)[] = [
+    (t) => { t.instructions.unshift(guardIx()) },
+    (t) => { t.instructions.push(guardIx()) },
+    (t) => { t.instructions.splice(CLOSE, 0, guardIx()) },
+    (t) => { t.instructions.splice(0, 2); t.instructions.unshift(ComputeBudgetProgram.setComputeUnitLimit({ units: 60_000 }), price(80_000)); t.instructions.unshift(guardIx()); t.instructions.push(guardIx()) },
+  ]
+  for (const e of edits) {
+    const raw = walletSigns(phone, e)
+    assert.equal(why(raw), 'ok')
+    assert.deepEqual(validSigs(cosign(plan, raw, oldAdmin)), [true, true])
+  }
 })
 
-test('wallet added its own safety check: not sent, comes out as text, and the old admin can then sign that version', () => {
-  const p = plan()
-  const r = afterWallet(p, walletSigns(phone, (t) => t.instructions.push(guardIx()), p))
-  assert.equal(r.kind, 'changed')
-  if (r.kind !== 'changed') return
-  assert.deepEqual(r.added, [LIGHTHOUSE.toBase58()])
-  const raw = cosign(p, r.text, oldAdmin)
-  assert.deepEqual(validSigs(raw), [true, true])
-  assert.throws(() => cosign(p, r.text, stranger), /NOT_ADMIN/)
+test('refused: a priority fee above 0.001 SOL', () => {
+  assert.equal(why(walletSigns(phone, (t) => { t.instructions[1] = price(50_000_000_000) })), 'FEE_TOO_HIGH')
 })
 
-test('wallet changed the priority fee: fine when small, refused when it would cost more than 0.001 SOL', () => {
-  const p = plan(), price = (n: number) => (t: Transaction) => { t.instructions[2] = ComputeBudgetProgram.setComputeUnitPrice({ microLamports: n }) }
-  assert.equal(afterWallet(p, walletSigns(phone, price(60_000), p)).kind, 'changed')
-  const r = afterWallet(p, walletSigns(phone, price(50_000_000_000), p))
-  assert.equal(r.kind, 'refused'); if (r.kind === 'refused') assert.equal(r.why, 'FEE_TOO_HIGH')
-})
-
-test('refused: anything else slipped in, taken out, reordered or edited', () => {
-  const p = plan()
+test('refused: anything else slipped in, taken out, reordered or edited; nothing gets the old admin\'s signature', () => {
+  const swap = (n: number, f: (i: TransactionInstruction) => Partial<TransactionInstruction>) => (t: Transaction) => { const i = t.instructions[n]; t.instructions[n] = new TransactionInstruction({ programId: i.programId, data: i.data, keys: i.keys, ...f(i) } as any) }
   const bad: [string, (t: Transaction) => void][] = [
     ['a SOL transfer', (t) => { t.instructions.push(SystemProgram.transfer({ fromPubkey: oldAdmin.publicKey, toPubkey: stranger.publicKey, lamports: 1 })) }],
     ['an unknown program', (t) => { t.instructions.push(new TransactionInstruction({ programId: stranger.publicKey, keys: [], data: Buffer.alloc(0) })) }],
-    ['a second config close', (t) => { t.instructions.push(t.instructions[3]) }],
-    ['close without init', (t) => { t.instructions.splice(4, 1) }],
-    ['another keeper', (t) => { const i = t.instructions[4]; t.instructions[4] = new TransactionInstruction({ programId: i.programId, data: i.data, keys: i.keys.map((k, n) => (n === 2 ? { ...k, pubkey: stranger.publicKey } : k)) }) }],
-    ['another fee', (t) => { const i = t.instructions[4], d = Buffer.from(i.data); d.writeUInt16LE(9999, 8); t.instructions[4] = new TransactionInstruction({ programId: i.programId, data: d, keys: i.keys }) }],
-    ['the nonce not first', (t) => { t.instructions.unshift(guardIx()) }],
-    ['another nonce value', (t) => { t.recentBlockhash = stranger.publicKey.toBase58() }],
+    ['a second config close', (t) => { t.instructions.push(t.instructions[CLOSE]) }],
+    ['close without init', (t) => { t.instructions.splice(INIT, 1) }],
+    ['init before close', (t) => { t.instructions.reverse() }],
+    ['another keeper', swap(INIT, (i) => ({ keys: i.keys.map((k, n) => (n === 2 ? { ...k, pubkey: stranger.publicKey } : k)) }))],
+    ['another fee', swap(INIT, (i) => { const d = Buffer.from(i.data); d.writeUInt16LE(9999, 8); return { data: d } })],
+    ['an extra signer', (t) => { t.instructions.push(new TransactionInstruction({ programId: LIGHTHOUSE, keys: [{ pubkey: stranger.publicKey, isSigner: true, isWritable: false }], data: Buffer.alloc(1) })) }],
   ]
-  for (const [name, edit] of bad) assert.equal(afterWallet(p, walletSigns(phone, edit, p)).kind, 'refused', name)
+  for (const [name, edit] of bad) {
+    const raw = walletSigns(phone, edit), r = checkSigned(plan, raw)
+    assert.equal(r.ok, false, name)
+    if (!r.ok) assert.ok(r.shape.length > 0, `${name}: says what was in it`)
+    assert.throws(() => cosign(plan, raw, oldAdmin), /REFUSED/, name)
+  }
 })
 
-test('refused: an extra signer, another wallet, no signature, or a broken one', () => {
-  const p = plan()
-  const extra = walletSigns(phone, (t) => { t.instructions.push(new TransactionInstruction({ programId: LIGHTHOUSE, keys: [{ pubkey: stranger.publicKey, isSigner: true, isWritable: false }], data: Buffer.alloc(1) })) }, p)
-  assert.equal(afterWallet(p, extra).kind, 'refused')
-  const none = new Uint8Array(unsigned(p).serialize({ requireAllSignatures: false, verifySignatures: false }))
-  const r = afterWallet(p, none); assert.equal(r.kind, 'refused'); if (r.kind === 'refused') assert.equal(r.why, 'NOT_SIGNED')
-  const broken = walletSigns(phone, undefined, p); broken[10] ^= 1
-  assert.equal(afterWallet(p, broken).kind, 'refused')
-  assert.equal(afterWallet(p, new Uint8Array([1, 2, 3])).kind, 'refused')
-})
-
-test('the text survives being pasted with line breaks and spaces, and nonsense is refused', () => {
-  const raw = walletSigns(), t = toText(raw)
-  assert.match(t, /^TFMOVE1:/)
-  assert.deepEqual(fromText(`  ${t.slice(0, 40)}\n${t.slice(40)} \n`), raw)
-  for (const s of ['', 'hello', 'TFMOVE1:', t.slice(0, -5)]) assert.throws(() => cosign(plan(), s, oldAdmin))
+test('refused: no signature, a broken one, another wallet\'s plan, nonsense', () => {
+  const none = new Uint8Array(buildMove(plan, blockhash).serialize({ requireAllSignatures: false, verifySignatures: false }))
+  assert.equal(why(none), 'NOT_SIGNED')
+  const broken = walletSigns(); broken[10] ^= 1
+  assert.equal(why(broken), 'BAD_SIGNATURE')
+  assert.equal(checkSigned(makePlan('devnet', cfg, stranger.publicKey), walletSigns()).ok, false)
+  assert.equal(why(new Uint8Array([1, 2, 3])), 'UNREADABLE')
 })
 
 test('it fits in one transaction with room for a wallet\'s own checks', () => {
-  assert.ok(walletSigns().length <= 1232 - 250, `size ${walletSigns().length}`)
-  assert.equal(NONCE_ACCOUNT_LENGTH, 80)
-  assert.ok(new PublicKey(LIGHTHOUSE))
+  assert.ok(walletSigns().length <= 1232 - 350, `size ${walletSigns().length}`)
+})
+
+// ---- the website's mailbox: holds one signed move for the old admin's side to collect
+
+const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64')
+
+test('mailbox: takes only a real signed move, hands it over, forgets it after 90 seconds', () => {
+  const box = new MoveBox(plan)
+  assert.equal(box.take(0), null)
+  assert.deepEqual(box.put(b64(walletSigns()), 1000), { ok: true })
+  assert.equal(box.take(2000), b64(walletSigns()))
+  assert.equal(box.take(1000 + 90_001), null)
+  assert.equal(box.put(b64(walletSigns(phone, (t) => { t.instructions.splice(INIT, 1) })), 0).ok, false)
+  for (const junk of ['', 'x', 'A'.repeat(5000), null, 5, {}]) assert.equal(box.put(junk as any, 0).ok, false)
+})
+
+test('mailbox: junk never pushes out a real one, a newer real one replaces it', () => {
+  const box = new MoveBox(plan), first = b64(walletSigns()), second = b64(walletSigns(phone, (t) => { t.instructions.push(guardIx()) }))
+  box.put(first, 0); box.put('junk', 1)
+  assert.equal(box.take(2), first)
+  box.put(second, 3)
+  assert.equal(box.take(4), second)
+})
+
+test('mailbox: knows whether the old admin\'s side is listening', () => {
+  const box = new MoveBox(plan)
+  assert.equal(box.listening(0), false)
+  box.take(1000)
+  assert.equal(box.listening(5000), true)
+  assert.equal(box.listening(1000 + 10_001), false)
+})
+
+test('mailbox: closed when there is no plan', () => {
+  const box = new MoveBox(null)
+  assert.equal(box.put(b64(walletSigns()), 0).ok, false)
+  box.take(0); assert.equal(box.listening(1), false)
+})
+
+test('the old admin\'s side refuses a half signed for anyone else, whatever the website says', () => {
+  const t = buildMove(makePlan('devnet', cfg, stranger.publicKey), blockhash); t.partialSign(stranger)
+  const raw = new Uint8Array(t.serialize({ requireAllSignatures: false, verifySignatures: false }))
+  assert.throws(() => cosign(plan, raw, oldAdmin), /REFUSED SIGNERS/)
 })
